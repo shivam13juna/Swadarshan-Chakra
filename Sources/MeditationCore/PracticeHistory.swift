@@ -230,6 +230,11 @@ public struct PracticeRecord: Equatable, Sendable {
     public var completed: Bool { cycles >= planned }
     public var day: Int { start.dayNumber }
 
+    /// The seconds two practices share, each counted from its start for the time practiced.
+    public func overlap(with other: PracticeRecord) -> Int {
+        max(0, min(start.instant + seconds, other.start.instant + other.seconds) - max(start.instant, other.start.instant))
+    }
+
     /// One line of JSON, its fields in a fixed order.
     public var json: String {
         var fields = ["\"id\":\(Self.quoted(id))", "\"start\":\(Self.quoted(start.text))", "\"seconds\":\(seconds)",
@@ -263,17 +268,24 @@ public struct PracticeHistory: Equatable, Sendable {
     }
 
     /// What a merge did: practices new to this device, practices it already had in part and now has
-    /// in full, and practices it already had.
+    /// in full, practices it already had, and practices an import left out for overlapping one here.
     public struct Merge: Equatable, Sendable {
         public var added = 0
         public var updated = 0
         public var unchanged = 0
-        public init(added: Int = 0, updated: Int = 0, unchanged: Int = 0) {
+        public var overlapping = 0
+        public init(added: Int = 0, updated: Int = 0, unchanged: Int = 0, overlapping: Int = 0) {
             self.added = added
             self.updated = updated
             self.unchanged = unchanged
+            self.overlapping = overlapping
         }
     }
+
+    /// One person can't practice twice at once, so a new practice that shares more than this many seconds
+    /// with one already here is the same sitting kept twice: timed on one device, say, and added by hand
+    /// on another. A minute allows for start times kept to the second, or entered by hand to the minute.
+    public static let overlapAllowance = 60
 
     public private(set) var records: [PracticeRecord] = []
 
@@ -293,6 +305,18 @@ public struct PracticeHistory: Equatable, Sendable {
     /// the other copy is the longer one: a practice saved partway and finished later.
     @discardableResult
     public mutating func merge(_ incoming: [PracticeRecord]) -> Merge {
+        merge(incoming, leavingOutOverlaps: false)
+    }
+
+    /// What Import Backup does: merge(_:), but a new practice that overlaps one already here by more than
+    /// overlapAllowance is left out, so the same sitting isn't counted twice. Reading a history file
+    /// keeps every practice in it, overlapping or not; only an import leaves any out.
+    @discardableResult
+    public mutating func mergeBackup(_ incoming: [PracticeRecord]) -> Merge {
+        merge(incoming, leavingOutOverlaps: true)
+    }
+
+    private mutating func merge(_ incoming: [PracticeRecord], leavingOutOverlaps: Bool) -> Merge {
         var result = Merge()
         var index = Dictionary(records.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         for record in incoming {
@@ -303,6 +327,8 @@ public struct PracticeHistory: Equatable, Sendable {
                 } else {
                     result.unchanged += 1
                 }
+            } else if leavingOutOverlaps, records.contains(where: { $0.overlap(with: record) > Self.overlapAllowance }) {
+                result.overlapping += 1
             } else {
                 index[record.id] = records.count
                 records.append(record)
@@ -369,12 +395,17 @@ extension PracticeHistory.Merge {
     /// What an import did, in a sentence or two.
     public func summary(of file: String, skipped: Int) -> String {
         var parts: [String] = []
-        if added == 0 && updated == 0 {
+        if added == 0 && updated == 0 && overlapping == 0 {
             parts.append("Everything in “\(file)” was already here.")
         } else {
+            if added == 0 && updated == 0 { parts.append("Nothing was added from “\(file)”.") }
             if added > 0 { parts.append("Added \(HistoryText.count(added, "practice")) from “\(file)”.") }
             if updated > 0 { parts.append("Brought \(HistoryText.count(updated, "practice")) up to date\(added > 0 ? "" : " from “\(file)”").") }
             if unchanged > 0 { parts.append("\(unchanged) \(unchanged == 1 ? "was" : "were") already here.") }
+        }
+        if overlapping > 0 {
+            parts.append(overlapping == 1 ? "1 overlaps a practice already here and was left out."
+                                          : "\(overlapping) overlap practices already here and were left out.")
         }
         if skipped > 0 { parts.append("\(skipped) couldn't be read and \(skipped == 1 ? "was" : "were") left out.") }
         return parts.joined(separator: " ")

@@ -104,6 +104,7 @@ enum CoreCheckRunner {
             ("History: weekly cycle average", history.testWeeklyCycleAverage),
             ("History: manually added practices", history.testManuallyAddedPractices),
             ("History: merging another device's practices", history.testMergingAnotherDevicesPractices),
+            ("History: an import leaves out the same sitting kept twice", history.testImportLeavesOutTheSameSittingKeptTwice),
             ("History: writing and reading a backup", history.testWritingAndReadingABackup),
             ("History: files that aren't backups", history.testFilesThatArentBackups),
             ("History: practices from the engine", history.testPracticesFromTheEngine),

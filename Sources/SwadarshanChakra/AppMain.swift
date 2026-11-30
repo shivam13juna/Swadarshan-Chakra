@@ -634,6 +634,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         probe.importHistory(from: backup)
         try require(probe.history.records.count == 7 && onDisk().count == 7,
                     "Importing a manual practice backup again does not duplicate entries")
+        // The backdated practice, timed on the web as well as added here by hand: the same sitting.
+        let timedThere = PracticeRecord(id: "timed-on-the-web", start: PracticeTime(probe.currentDate.addingTimeInterval(-10 * 86_400 + 120))!,
+                                        seconds: 600, cycles: 2, planned: 2, timing: .perStep, steps: [120, 120, 120, 120, 120], device: "web")!
+        try PracticeHistory([old, timedThere]).document().write(to: backup)
+        probe.importHistory(from: backup)
+        try require(probe.history.records.count == 7 && onDisk().count == 7 && probe.backupMessage
+                    == "Nothing was added from “backup.json”. 1 was already here. 1 overlaps a practice already here and was left out.",
+                    "Import leaves out a practice that overlaps one already here, so a sitting isn't counted twice")
         func rejects(_ name: String, action: () throws -> PracticeRecord) throws {
             var rejected = false
             do { _ = try action() } catch is SessionModel.AddPracticeError { rejected = true }

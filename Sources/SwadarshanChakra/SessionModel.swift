@@ -288,7 +288,8 @@ final class SessionModel: NSObject, ObservableObject {
         }
     }
 
-    /// Adds the practices in a backup, from this Mac, another, or the web, that this Mac doesn't have yet.
+    /// Adds the practices in a backup, from this Mac, another, or the web, that this Mac doesn't have yet,
+    /// leaving out any that overlap a practice already here: the same sitting, kept on both.
     func importHistory() {
         let panel = NSOpenPanel()
         panel.title = "Import Backup"
@@ -303,7 +304,7 @@ final class SessionModel: NSObject, ObservableObject {
         let file = url.lastPathComponent
         do {
             let (incoming, skipped) = try PracticeHistory.read(Data(contentsOf: url))
-            let merge = history.merge(incoming.records)
+            let merge = history.mergeBackup(incoming.records)
             if merge.added + merge.updated > 0 { store.save(history) }
             refreshInsights()
             backupMessage = merge.summary(of: file, skipped: skipped)

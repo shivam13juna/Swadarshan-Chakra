@@ -161,7 +161,7 @@ Choose the yellow **Add spinned cycles manually** button in the setup panel, bel
 
 ### Moving your history to another device
 
-The **Backups** menu beside the history title contains **Import backup…** and **Export backup…**. Export saves every practice to a file, such as `Swadarshan Chakra backup 2026-11-18.json`. On another Mac, or in the web version, **Import backup…** adds the practices it doesn't have yet. Nothing is replaced, and importing the same file twice changes nothing, so you can carry your history back and forth: Mac to Mac, browser to browser, or between the Mac app and a browser, either way. In the Mac app, both are in the **File** menu too.
+The **Backups** menu beside the history title contains **Import backup…** and **Export backup…**. Export saves every practice to a file, such as `Swadarshan Chakra backup 2026-11-18.json`. On another Mac, or in the web version, **Import backup…** adds the practices it doesn't have yet. Nothing is replaced, and importing the same file twice changes nothing, so you can carry your history back and forth: Mac to Mac, browser to browser, or between the Mac app and a browser, either way. A practice whose time overlaps one already here by more than a minute is left out, and the import says so: it's the same sitting kept twice, timed on your iPad, say, and added by hand on your Mac. In the Mac app, both are in the **File** menu too.
 
 ## Full screen or a window
 
@@ -197,7 +197,7 @@ Everything happens on your Mac. There are no accounts, no tracking, and no inter
 <summary><b>Build, check, and release</b></summary>
 <br>
 
-Requires macOS 13 or later and Swift 5.9 or later. Apple's Command Line Tools are enough; there are no third-party dependencies.
+Requires macOS 13 or later and Swift 5.9 or later. Apple's Command Line Tools are enough; there are no third-party dependencies. With the 27.2 Command Line Tools, whose newest SDK needs Xcode to build SwiftUI, the scripts build against the macOS 26.5 SDK the tools also include; `scripts/toolchain.sh` explains.
 
 ```sh
 # Build the app into dist/ and open it
@@ -236,7 +236,7 @@ Either workflow can also be run by hand from the Actions tab. Removing the Mac a
 |---|---|
 | `Sources/MeditationCore` | Settings, the five forms, and the session state machine: timing and freestyle, cycles, the cards before steps, pause, Space, and the time of each step |
 | `Sources/SwadarshanChakra` | The macOS app: the menu bar item, the window and full screen, and the SwiftUI screens |
-| `Tests/MeditationCoreTests` | 44 deterministic checks that run without Xcode |
+| `Tests/MeditationCoreTests` | 59 deterministic checks that run without Xcode |
 | `web` | The web version, published to [swadarshan-chakra.web.app](https://swadarshan-chakra.web.app) |
 | `Tests/web` | Node checks for the web version's engine |
 | `docs` | The screenshots and icon this README uses |

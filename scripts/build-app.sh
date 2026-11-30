@@ -18,8 +18,18 @@ if [ ! -f "$PROJECT_DIR/icon.png" ]; then
     exit 1
 fi
 python3 scripts/verify-assets.py
-swift build -c "$CONFIGURATION" --product SwadarshanChakra
-BINARY_DIR="$(swift build -c "$CONFIGURATION" --show-bin-path)"
+source scripts/toolchain.sh
+swift build --build-system "$build_system" -c "$CONFIGURATION" --product SwadarshanChakra
+BINARY_DIR="$(swift build --build-system "$build_system" -c "$CONFIGURATION" --show-bin-path)"
+# macOS treats an app as made with the SDK stamped in it: make sure that's the SDK it was built against.
+sdk_version() { printf '%s' "$1" | sed -E 's/(\.0)+$//'; }
+built_against="$(sdk_version "$(/usr/libexec/PlistBuddy -c 'Print :Version' \
+    "${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}/SDKSettings.plist")")"
+stamped="$(sdk_version "$(xcrun vtool -show-build "$BINARY_DIR/SwadarshanChakra" | awk '$1 == "sdk" { print $2; exit }')")"
+if [ "$stamped" != "$built_against" ]; then
+    printf 'error: the app is stamped as made with the macOS %s SDK, but was built against %s.\n' "$stamped" "$built_against" >&2
+    exit 1
+fi
 OUTPUT_APP="$PROJECT_DIR/dist/Swadarshan Chakra.app"
 mkdir -p "$PROJECT_DIR/dist"
 # Sign a fresh bundle so an already-running app keeps its executable and session intact.

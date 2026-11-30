@@ -196,6 +196,45 @@ struct PracticeHistoryTests {
         Check.equal(PracticeHistory.backupName(on: today), "Swadarshan Chakra backup 2026-11-18.json")
     }
 
+    func testImportLeavesOutTheSameSittingKeptTwice() {
+        // On this Mac: a sitting added by hand, 7:00 for 21 minutes, and a timed practice at 9:00.
+        let byHand = PracticeRecord.manuallyAdded(id: "by-hand", start: time("2026-11-18T07:00:00+05:30"), seconds: 1260, cycles: 3)!
+        let mac = record("mac", "2026-11-18T09:00:00+05:30", 900)
+        // From the iPad: that sitting, timed there (7:04:13 in India, kept in UTC), and practices around it.
+        let sameSitting = record("ipad-same", "2026-11-18T01:34:13Z", 1200, cycles: 3)
+        let backup = [sameSitting,
+                      record("ipad-next", "2026-11-18T07:20:00+05:30", 600),      // shares just a minute with by-hand
+                      record("ipad-restart", "2026-11-18T07:29:59+05:30", 300),   // begun as ipad-next ended
+                      record("ipad-twice", "2026-11-18T07:33:00+05:30", 420),     // shares 119 seconds with ipad-restart
+                      mac,
+                      record("ipad-after", "2026-11-18T09:13:59+05:30", 600)]     // shares 61 seconds with mac
+        Check.equal(byHand.overlap(with: sameSitting), 1007)
+        Check.equal(sameSitting.overlap(with: byHand), 1007)
+        Check.equal(mac.overlap(with: record("touching", "2026-11-18T09:15:00+05:30", 60)), 0)
+        Check.equal(mac.overlap(with: record("later", "2026-11-18T10:00:00+05:30", 60)), 0)
+
+        var history = PracticeHistory([byHand, mac])
+        Check.equal(history.mergeBackup(backup), .init(added: 2, updated: 0, unchanged: 1, overlapping: 3))
+        Check.equal(history.records.map(\.id), ["by-hand", "ipad-next", "ipad-restart", "mac"])
+        Check.equal(history.mergeBackup(backup), .init(added: 0, updated: 0, unchanged: 3, overlapping: 3))
+        Check.equal(history.records.count, 4)
+        // A longer copy of a practice already here is that practice, not an overlap.
+        Check.equal(history.mergeBackup([record("ipad-next", "2026-11-18T07:20:00+05:30", 660)]), .init(updated: 1))
+
+        // Only an import leaves practices out: a history as kept, or merged, keeps them all.
+        Check.equal(PracticeHistory([byHand, sameSitting]).records.count, 2)
+        var kept = PracticeHistory([byHand])
+        Check.equal(kept.merge([sameSitting]), .init(added: 1))
+        Check.equal(try? PracticeHistory.read(PracticeHistory([byHand, sameSitting]).document()).history.records.count, 2)
+
+        Check.equal(PracticeHistory.Merge(added: 2, updated: 0, unchanged: 1, overlapping: 3).summary(of: "b.json", skipped: 0),
+                    "Added 2 practices from “b.json”. 1 was already here. 3 overlap practices already here and were left out.")
+        Check.equal(PracticeHistory.Merge(added: 0, updated: 0, unchanged: 3, overlapping: 3).summary(of: "b.json", skipped: 0),
+                    "Nothing was added from “b.json”. 3 were already here. 3 overlap practices already here and were left out.")
+        Check.equal(PracticeHistory.Merge(overlapping: 1).summary(of: "b.json", skipped: 1),
+                    "Nothing was added from “b.json”. 1 overlaps a practice already here and was left out. 1 couldn't be read and was left out.")
+    }
+
     func testManuallyAddedPractices() throws {
         let fixture = Self.fixtureURL.deletingLastPathComponent().appendingPathComponent("history-manual-v1.json")
         let (history, skipped) = try PracticeHistory.read(Data(contentsOf: fixture))

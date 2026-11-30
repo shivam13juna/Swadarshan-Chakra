@@ -191,6 +191,16 @@ export function recordJSON(record) {
 
 export const isCompleted = (record) => record.cycles >= record.planned;
 
+/// The seconds two practices share, each counted from its start for the time practiced.
+export const overlap = (first, second) => Math.max(0,
+  Math.min(first.time.instant + first.seconds, second.time.instant + second.seconds)
+  - Math.max(first.time.instant, second.time.instant));
+
+/// One person can't practice twice at once, so a new practice that shares more than this many seconds
+/// with one already here is the same sitting kept twice: timed on one device, say, and added by hand
+/// on another. A minute allows for start times kept to the second, or entered by hand to the minute.
+export const OVERLAP_ALLOWANCE = 60;
+
 const isOrdered = (first, second) => (first.time.instant !== second.time.instant
   ? first.time.instant < second.time.instant
   : first.id < second.id);
@@ -227,8 +237,15 @@ export class PracticeHistory {
 
   /// Adds practices this device doesn't have yet. A practice it has already is kept as it is, unless
   /// the other copy is the longer one: a practice saved partway and finished later.
-  merge(incoming) {
-    const result = { added: 0, updated: 0, unchanged: 0 };
+  merge(incoming) { return this.#merge(incoming, false); }
+
+  /// What Import backup does: merge(), but a new practice that overlaps one already here by more than
+  /// OVERLAP_ALLOWANCE is left out, so the same sitting isn't counted twice. Reading a history keeps
+  /// every practice in it, overlapping or not; only an import leaves any out.
+  mergeBackup(incoming) { return this.#merge(incoming, true); }
+
+  #merge(incoming, leavingOutOverlaps) {
+    const result = { added: 0, updated: 0, unchanged: 0, overlapping: 0 };
     const index = new Map();
     this.records.forEach((record, position) => { if (!index.has(record.id)) index.set(record.id, position); });
     for (const record of incoming) {
@@ -240,6 +257,8 @@ export class PracticeHistory {
         } else {
           result.unchanged += 1;
         }
+      } else if (leavingOutOverlaps && this.records.some((kept) => overlap(kept, record) > OVERLAP_ALLOWANCE)) {
+        result.overlapping += 1;
       } else {
         index.set(record.id, this.records.length);
         this.records.push(record);
@@ -292,14 +311,19 @@ export class PracticeHistory {
 }
 
 /// What an import did, in a sentence or two (PracticeHistory.Merge.summary).
-export function importSummary({ added, updated, unchanged }, file, skipped) {
+export function importSummary({ added, updated, unchanged, overlapping = 0 }, file, skipped) {
   const parts = [];
-  if (added === 0 && updated === 0) {
+  if (added === 0 && updated === 0 && overlapping === 0) {
     parts.push(`Everything in “${file}” was already here.`);
   } else {
+    if (added === 0 && updated === 0) parts.push(`Nothing was added from “${file}”.`);
     if (added > 0) parts.push(`Added ${HistoryText.count(added, "practice")} from “${file}”.`);
     if (updated > 0) parts.push(`Brought ${HistoryText.count(updated, "practice")} up to date${added > 0 ? "" : ` from “${file}”`}.`);
     if (unchanged > 0) parts.push(`${unchanged} ${unchanged === 1 ? "was" : "were"} already here.`);
+  }
+  if (overlapping > 0) {
+    parts.push(overlapping === 1 ? "1 overlaps a practice already here and was left out."
+      : `${overlapping} overlap practices already here and were left out.`);
   }
   if (skipped > 0) parts.push(`${skipped} couldn't be read and ${skipped === 1 ? "was" : "were"} left out.`);
   return parts.join(" ");

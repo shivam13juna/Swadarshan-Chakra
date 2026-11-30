@@ -6,7 +6,7 @@ import { SessionConfiguration, SessionEngine, PER_STEP } from "../../web/engine.
 import {
   CivilDate, parsePracticeTime, practiceTimeAt, practiceTimeText, makeRecord, recordFromEngine, isWorthKeeping,
   PracticeHistory, HistoryReadError, PracticeInsights, HistoryText, importSummary, readErrorMessage,
-  manuallyAddedRecord, averageSecondsPerStep, recordJSON,
+  manuallyAddedRecord, averageSecondsPerStep, recordJSON, overlap,
 } from "../../web/history.js";
 
 let checks = 0;
@@ -193,7 +193,7 @@ check("manually added practices", () => {
   const insights = new PracticeInsights(new PracticeHistory([...history.records, regular]), TODAY, MONDAY);
   equal([insights.last7Cycles, insights.averageCycleSeconds, insights.todayTotals.cycles], [4, 450, 4], "manual cycles contribute within their own dates");
   equal(PracticeHistory.read(history.document()).history.records, history.records, "backup round trip");
-  equal(history.merge(history.records), { added: 0, updated: 0, unchanged: 2 }, "reimport does not duplicate");
+  equal(history.merge(history.records), { added: 0, updated: 0, unchanged: 2, overlapping: 0 }, "reimport does not duplicate");
   for (const [seconds, cycles] of [[0,3], [-1,3], [86401,3], [600,0], [600,109], [2.5,3], [600,1.5]]) {
     equal(manuallyAddedRecord("bad", start, seconds, cycles), null, `invalid ${seconds} seconds, ${cycles} cycles`);
   }
@@ -205,10 +205,10 @@ check("merging another device's practices", () => {
   const incoming = PracticeHistory.read(fixture).history.records;
   const local = new PracticeHistory([record("a01", "2026-11-18T04:12:00+05:30", 600, 2, 3),
     record("local-1", "2026-11-14T06:00:00Z", 1200, 4)]);
-  equal(local.merge(incoming), { added: 18, updated: 1, unchanged: 0 }, "first import");
+  equal(local.merge(incoming), { added: 18, updated: 1, unchanged: 0, overlapping: 0 }, "first import");
   equal(local.records.length, 20, "all kept");
   equal(local.records.find((kept) => kept.id === "a01").seconds, 900, "the longer copy");
-  equal(local.merge(incoming), { added: 0, updated: 0, unchanged: 19 }, "importing again changes nothing");
+  equal(local.merge(incoming), { added: 0, updated: 0, unchanged: 19, overlapping: 0 }, "importing again changes nothing");
   local.upsert(record("a01", "2026-11-18T04:12:00+05:30", 300));
   equal([local.records.length, local.records.find((kept) => kept.id === "a01").seconds], [20, 300], "saving replaces");
   const india = record("i", "2026-11-18T06:00:00+05:30", 600);
@@ -220,6 +220,43 @@ check("merging another device's practices", () => {
   equal(importSummary({ added: 0, updated: 1, unchanged: 1 }, "b.json", 1),
     "Brought 1 practice up to date from “b.json”. 1 was already here. 1 couldn't be read and was left out.", "updates only");
   equal(PracticeHistory.backupName(TODAY), "Swadarshan Chakra backup 2026-11-18.json", "file name");
+});
+
+check("an import leaves out the same sitting kept twice", () => {
+  // On this device: a sitting added by hand, 7:00 for 21 minutes, and a timed practice at 9:00.
+  const byHand = manuallyAddedRecord("by-hand", "2026-11-18T07:00:00+05:30", 1260, 3);
+  const mac = record("mac", "2026-11-18T09:00:00+05:30", 900);
+  // From the other device: that sitting, timed there (7:04:13 in India, kept in UTC), and practices around it.
+  const sameSitting = record("ipad-same", "2026-11-18T01:34:13Z", 1200, 3);
+  const backup = [sameSitting,
+    record("ipad-next", "2026-11-18T07:20:00+05:30", 600), // shares just a minute with by-hand
+    record("ipad-restart", "2026-11-18T07:29:59+05:30", 300), // begun as ipad-next ended
+    record("ipad-twice", "2026-11-18T07:33:00+05:30", 420), // shares 119 seconds with ipad-restart
+    mac,
+    record("ipad-after", "2026-11-18T09:13:59+05:30", 600)]; // shares 61 seconds with mac
+  equal([overlap(byHand, sameSitting), overlap(sameSitting, byHand)], [1007, 1007], "shared seconds, across zones");
+  equal(overlap(mac, record("touching", "2026-11-18T09:15:00+05:30", 60)), 0, "one beginning as the other ends");
+  equal(overlap(mac, record("later", "2026-11-18T10:00:00+05:30", 60)), 0, "apart");
+
+  const history = new PracticeHistory([byHand, mac]);
+  equal(history.mergeBackup(backup), { added: 2, updated: 0, unchanged: 1, overlapping: 3 }, "first import");
+  equal(history.records.map((kept) => kept.id), ["by-hand", "ipad-next", "ipad-restart", "mac"], "what's kept");
+  equal(history.mergeBackup(backup), { added: 0, updated: 0, unchanged: 3, overlapping: 3 }, "importing again");
+  equal(history.records.length, 4, "still four");
+  equal(history.mergeBackup([record("ipad-next", "2026-11-18T07:20:00+05:30", 660)]),
+    { added: 0, updated: 1, unchanged: 0, overlapping: 0 }, "a longer copy is that practice, not an overlap");
+
+  equal(new PracticeHistory([byHand, sameSitting]).records.length, 2, "a history as kept keeps them all");
+  const kept = new PracticeHistory([byHand]);
+  equal(kept.merge([sameSitting]), { added: 1, updated: 0, unchanged: 0, overlapping: 0 }, "merging keeps them all");
+  equal(PracticeHistory.read(new PracticeHistory([byHand, sameSitting]).document()).history.records.length, 2, "reading keeps them all");
+
+  equal(importSummary({ added: 2, updated: 0, unchanged: 1, overlapping: 3 }, "b.json", 0),
+    "Added 2 practices from “b.json”. 1 was already here. 3 overlap practices already here and were left out.", "summary");
+  equal(importSummary({ added: 0, updated: 0, unchanged: 3, overlapping: 3 }, "b.json", 0),
+    "Nothing was added from “b.json”. 3 were already here. 3 overlap practices already here and were left out.", "nothing added");
+  equal(importSummary({ added: 0, updated: 0, unchanged: 0, overlapping: 1 }, "b.json", 1),
+    "Nothing was added from “b.json”. 1 overlaps a practice already here and was left out. 1 couldn't be read and was left out.", "one");
 });
 
 check("writing and reading a backup", () => {

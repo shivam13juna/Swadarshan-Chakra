@@ -293,11 +293,12 @@ function exportHistory() {
   render();
 }
 
-/// Adds the practices in a backup, from this browser, another device, or the Mac app, that aren't here yet.
+/// Adds the practices in a backup, from this browser, another device, or the Mac app, that aren't here yet,
+/// leaving out any that overlap a practice already here: the same sitting, kept on both.
 async function importHistory(file) {
   try {
     const { history: incoming, skipped } = PracticeHistory.read(await file.text());
-    const merge = storeHistory((latest) => latest.merge(incoming.records));
+    const merge = storeHistory((latest) => latest.mergeBackup(incoming.records));
     model.backupMessage = importSummary(merge, file.name, skipped);
   } catch (error) {
     model.backupMessage = readErrorMessage(error instanceof HistoryReadError ? error : new HistoryReadError("unreadable"), file.name);
