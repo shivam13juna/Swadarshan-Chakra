@@ -111,6 +111,8 @@ function storeHistory(change) {
 let practice = null;
 /// Its steps, cycles, and pauses when it was last saved.
 let savedState = null;
+/// The practice that ended last, as the history keeps it: completion marks it among today's.
+let finishedPracticeId = null;
 
 function startPractice() {
   const id = window.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -129,6 +131,7 @@ function savePractice({ ending = false, force = false } = {}) {
   if (finished) {
     practice = null;
     savedState = null;
+    finishedPracticeId = current.id;
   }
   if (!isWorthKeeping(engine) || (!finished && !force && state === savedState)) return;
   const record = recordFromEngine(current.id, current.start, engine, "web");
@@ -656,6 +659,7 @@ function renderOverview() {
         : "Paused time, the cards, and time away don't count."));
     setShortcut("Return", "Practice again");
     renderTimeSummary();
+    renderTodaySummary();
   }
   renderJourney();
   layoutOrbit();
@@ -1076,16 +1080,20 @@ function clock(seconds) {
   return text.length === 5 && text.startsWith("0") ? text.slice(1) : text;
 }
 
-/// One row of the table: the cycle (or "All"), each step's time, the average per step, and the total.
-function timeRow(name, seconds, stepCount) {
-  const total = seconds.reduce((sum, value) => sum + value, 0);
+/// One row of a table: its name, then its values, the last two being its average and its total.
+function tableRow(name, values) {
   const row = make("tr");
   const head = make("th", "", name);
   head.scope = "row";
-  row.append(head);
-  for (const value of seconds) row.append(make("td", "", clock(value)));
-  row.append(make("td", "average", clock(total / stepCount)), make("td", "total", clock(total)));
+  row.append(head, ...values.map((value, index) =>
+    make("td", index === values.length - 2 ? "average" : index === values.length - 1 ? "total" : "", value)));
   return row;
+}
+
+/// One row of the cycles: the cycle (or "All"), each step's time, the average per step, and the total.
+function timeRow(name, seconds, stepCount) {
+  const total = seconds.reduce((sum, value) => sum + value, 0);
+  return tableRow(name, [...seconds.map(clock), clock(total / stepCount), clock(total)]);
 }
 
 /// For each cycle, the time practiced in each of its steps, its total, and its average per step; then
@@ -1098,6 +1106,47 @@ function renderTimeSummary() {
   timeRows.replaceChildren(...cycles.map((seconds, index) => timeRow(pad2(index + 1), seconds, STAGES.length)));
   const together = STAGES.map((_, step) => cycles.reduce((sum, seconds) => sum + seconds[step], 0));
   timeAll.replaceChildren(...(cycles.length > 1 ? [timeRow("All", together, STAGES.length * cycles.length)] : []));
+}
+
+// MARK: Today, beside your time (TimeSummaryPanel's todayTable)
+
+const summaryTables = byId("summary-tables");
+const todaySummary = byId("today-summary");
+const todayTableWrap = byId("today-table-wrap");
+const todayRows = byId("today-rows");
+const todayAll = byId("today-all");
+let shownToday = null;
+
+const perCycle = (seconds, cycles) => (cycles > 0 ? clock(seconds / cycles) : "—");
+
+/// Today's practices so far, oldest first, the one just finished marked; then the day together. A busy
+/// day scrolls, showing the latest. With nothing begun today, your time has the whole width.
+function renderTodaySummary() {
+  const records = history.recordsOn(insights.today);
+  const key = JSON.stringify([insights.today, finishedPracticeId,
+    records.map((record) => [record.id, record.start, record.seconds, record.cycles, record.planned])]);
+  if (key === shownToday) return;
+  shownToday = key;
+  todaySummary.hidden = records.length === 0;
+  summaryTables.classList.toggle("has-today", records.length > 0);
+  const totals = insights.todayTotals;
+  setText(byId("today-summary-title"), `${HistoryText.count(totals.cycles, "cycle")} so far.`);
+  todayRows.replaceChildren(...records.map((record, index) => {
+    // When it began, its cycles ("2 of 3" when it ended early), its average per cycle, and its time.
+    const row = tableRow(pad2(index + 1), [HistoryText.time(record.time.hour, record.time.minute),
+      isCompleted(record) ? String(record.cycles) : `${record.cycles} of ${record.planned}`,
+      perCycle(record.seconds, record.cycles), clock(record.seconds)]);
+    if (record.id === finishedPracticeId) {
+      row.classList.add("is-current");
+      row.title = "This practice";
+      row.firstElementChild.append(make("span", "visually-hidden", ", this practice"));
+    }
+    return row;
+  }));
+  todayAll.replaceChildren(...(records.length > 1
+    ? [tableRow("Today", ["", String(totals.cycles), perCycle(totals.seconds, totals.cycles), clock(totals.seconds)])]
+    : []));
+  todayTableWrap.scrollTop = todayTableWrap.scrollHeight;
 }
 
 function syncInputs() {

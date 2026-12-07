@@ -65,7 +65,8 @@ struct MeditationView: View {
     }
 
     /// One continuous scroll, with a deliberate boundary between practice and history. At ordinary
-    /// window sizes the history heading is visible at the foot of the opening screen.
+    /// window sizes the history heading is visible at the foot of the opening screen; completion, with
+    /// today's practices beside this one's, can push it a little further down.
     private func scrollingOverview(compact: Bool, width: CGFloat) -> some View {
         GeometryReader { scroll in
             let practiceHeight = max(compact ? 500 : 580, scroll.size.height - (compact ? 154 : 164))
@@ -83,9 +84,10 @@ struct MeditationView: View {
                                 }
                                 .frame(minHeight: practiceHeight)
                             } else {
-                                TimeSummaryPanel(model: model, compact: compact)
-                                    .frame(width: min(width, 900), height: practiceHeight)
-                                    .frame(maxWidth: .infinity)
+                                // Long tables scroll within themselves; the panel takes the height it needs.
+                                TimeSummaryPanel(model: model, width: min(width, TimeSummaryPanel.maximumWidth),
+                                                 compact: compact)
+                                    .frame(maxWidth: .infinity, minHeight: practiceHeight)
                             }
                             practiceFooter
                         }

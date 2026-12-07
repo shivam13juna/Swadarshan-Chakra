@@ -570,6 +570,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         try require(onDisk() == probe.history.records, "and written to the history file")
         try require(probe.insights.todayTotals.practices == 1 && probe.insights.todayTotals.cycles == 1
                     && probe.insights.currentStreak == 1, "The completion screen's journey counts it")
+        try require(first.map { [$0.id] } == probe.history.records(on: probe.insights.today).map(\.id)
+                    && probe.finishedPracticeID == first?.id, "Completion lists it among today's practices, marked as this one")
         probe.practiceAgain()
         practice(cycles: 2)
         spinCycle()

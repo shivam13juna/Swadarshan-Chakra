@@ -32,6 +32,8 @@ final class SessionModel: NSObject, ObservableObject {
     @Published var addingPractice = false
     /// What the last export or import did, shown with the journey's backup buttons.
     @Published private(set) var backupMessage: String?
+    /// The practice that ended last, as the history keeps it: completion marks it among today's.
+    @Published private(set) var finishedPracticeID: String?
 
     /// Puts the window away, leaving the app in the menu bar. Closing goes through close() instead.
     var hideWindow: () -> Void = {}
@@ -52,10 +54,13 @@ final class SessionModel: NSObject, ObservableObject {
     private var savedState: [Int]?
 
     /// The history is kept in `store`: on disk for the app itself, in memory everywhere else. `clock`
-    /// and `firstWeekday` (0 is Sunday) default to this Mac's; previews fix them.
+    /// and `firstWeekday` (0 is Sunday) default to this Mac's; previews fix them, and name the practice an
+    /// `initialEngine` has already finished, when the history holds it.
     init(defaults: UserDefaults = .standard, automaticTicks: Bool = true, initialEngine: SessionEngine = SessionEngine(),
-         store: PracticeStore? = nil, clock: @escaping () -> Date = Date.init, firstWeekday: Int? = nil) {
+         store: PracticeStore? = nil, clock: @escaping () -> Date = Date.init, firstWeekday: Int? = nil,
+         finishedPracticeID: String? = nil) {
         self.defaults = defaults
+        self.finishedPracticeID = finishedPracticeID
         self.automaticTicks = automaticTicks
         self.store = store ?? .memory()
         self.clock = clock
@@ -347,6 +352,7 @@ final class SessionModel: NSObject, ObservableObject {
         if ending {
             self.practice = nil
             savedState = nil
+            finishedPracticeID = practice.id
         }
         guard PracticeRecord.isWorthKeeping(engine), ending || state != savedState,
               let record = PracticeRecord(id: practice.id, start: practice.start, engine: engine, device: "mac") else { return }

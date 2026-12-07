@@ -130,11 +130,16 @@ Each cycle opens with a short card: the gold chakra turning in the same soft gol
 
 ### 5. Finish
 
-![The completed practice: time practiced and planned, a breakdown by step and cycle, and the history section below](docs/screenshots/complete.jpg)
+![The completed practice: time practiced and planned, then today's practices so far, this one marked, beside a breakdown of this one by step and cycle](docs/screenshots/complete.jpg)
 
 When the last cycle ends, the main panel shows how many cycles you completed and how long you actually practiced. In timed modes, that includes time paused with a step in front of you. Freestyle counts only time spent running; pauses are excluded from both the total and each step's time. Time away doesn't count in either mode: in another app, or with your Mac asleep or locked.
 
-Below that, **Your time** shows how you spent it. Each cycle has a row with the time you gave each of the five steps, then **Average per step** and **Total this cycle**. With more than one cycle, a last row adds them all up. A long practice scrolls; the column titles and that last row stay in view.
+Below that, two tables sit side by side, so the whole summary fits on one screen.
+
+- **Today**, on the left, counts the cycles you've done today and lists every practice begun today, oldest first. The one you just finished is marked in gold. Each row shows when it started, its cycles (*2 of 3* if it ended early), **Average per cycle**, and **Time practiced**. With more than one practice, a last row adds up the day. Practices added by hand or imported from a backup count too.
+- **Your time**, on the right and wider, shows how you spent this practice. Each cycle has a row with the time you gave each of the five steps, then **Average per step** and **Total this cycle**. With more than one cycle, a last row adds them all up.
+
+Each table shows eight rows at once (six in a smaller window) and scrolls within itself after that; its column titles and last row stay in view. A busy day opens scrolled to your latest practice. In a narrow window or on a phone, **Today** comes first and **Your time** below it.
 
 Below the summary, [your practice history](#your-journey) already includes this session. Scroll down or choose **View history** to see it.
 

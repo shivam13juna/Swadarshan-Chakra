@@ -26,7 +26,7 @@ enum PreviewRenderer {
                     ("no-countdown-bar", 1440, 900), ("between-steps", 1440, 900), ("turning-hand", 1440, 900),
                     ("wide-between-steps", 2560, 1080), ("compact-between-steps", 1024, 640),
                     ("portrait-between-steps", 900, 1440), ("first-step-card", 1440, 900),
-                    ("summary", 1440, 900), ("compact-summary", 1024, 640),
+                    ("summary", 1440, 900), ("compact-summary", 1024, 640), ("busy-summary", 1440, 900),
                     ("medium-summary", 1280, 800), ("wide-summary", 2560, 1440),
                     ("journey", 1440, 900), ("compact-journey", 1024, 640), ("wide-journey", 2560, 1440),
                     ("journey-empty", 1440, 900), ("ready-empty", 1440, 900), ("manual-practice", 520, 560)
@@ -154,8 +154,27 @@ enum PreviewRenderer {
         // Every capture shows the same history, on the same day, with weeks that begin on Monday.
         let history = name.hasSuffix("-empty") ? PracticeHistory() : sampleHistory
         func SessionModel(defaults: UserDefaults, automaticTicks: Bool, initialEngine: SessionEngine) -> SwadarshanChakra.SessionModel {
-            .init(defaults: defaults, automaticTicks: automaticTicks, initialEngine: initialEngine,
-                  store: .memory(history), clock: { sampleNow }, firstWeekday: 1)
+            // A finished practice is kept as the app keeps it, ending a minute and a half ago, among the day's others.
+            var kept = history
+            var finished: String?
+            if name == "busy-summary" {
+                // Eight more practices before this one: more than today's table shows at once.
+                for index in 0..<8 {
+                    let start = PracticeTime(String(format: "2026-11-18T%02d:%02d:00+05:30", 7 + index, 5 * index))!
+                    kept.upsert(PracticeRecord(id: "busy-\(index + 1)", start: start, seconds: 540 + 75 * index,
+                                               cycles: 1 + index % 3, planned: 1 + index % 3, timing: .perStep,
+                                               steps: nil, device: index % 3 == 0 ? "web" : "mac")!)
+                }
+            }
+            if initialEngine.phase == .complete,
+               let start = PracticeTime(sampleNow.addingTimeInterval(-initialEngine.activeSeconds.rounded() - 90),
+                                        in: TimeZone(secondsFromGMT: 19_800)!),
+               let record = PracticeRecord(id: "this-practice", start: start, engine: initialEngine, device: "mac") {
+                kept.upsert(record)
+                finished = record.id
+            }
+            return .init(defaults: defaults, automaticTicks: automaticTicks, initialEngine: initialEngine,
+                         store: .memory(kept), clock: { sampleNow }, firstWeekday: 1, finishedPracticeID: finished)
         }
         if let stage = turns[name] {
             var engine = SessionEngine()

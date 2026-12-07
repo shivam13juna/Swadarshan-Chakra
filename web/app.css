@@ -373,14 +373,16 @@ button { cursor: pointer; }
 
 /* TimeSummaryPanel: the completed practice above history. */
 .summary-panel {
+  --summary-gap: 18px;
+  --column-gap: 40px;
   display: none;
   flex: none;
   flex-direction: column;
   align-self: center;
-  gap: 18px;
-  /* Wide enough on a large display for every column title to fit on one line. */
+  gap: var(--summary-gap);
+  /* Wide enough on a large display for both tables side by side, every column title on one line. */
   container: summary / inline-size;
-  width: min(900px, 100%);
+  width: min(1240px, 100%);
   max-height: 100%;
   padding: 28px;
   border: 0.7px solid rgba(217, 184, 117, 0.17);
@@ -455,8 +457,31 @@ button { cursor: pointer; }
 
 .summary-note { color: var(--muted); font-size: 12px; line-height: 1.55; }
 
-/* Only the cycles scroll: the column titles and the "All" row stay in view. */
-.time-table-wrap { min-height: 0; overflow-y: auto; }
+/* Today's practices beside this practice's time, today narrower on the left. Their intros share a row,
+   and so do their tables, so the column titles line up. A narrow panel stacks them, today first. */
+.summary-tables { display: flex; flex-direction: column; gap: var(--summary-gap); }
+.today-summary,
+.your-time { display: flex; flex-direction: column; gap: var(--summary-gap); min-width: 0; }
+.today-summary[hidden] { display: none; }
+
+@container summary (min-width: 880px) {
+  .summary-tables.has-today {
+    display: grid;
+    grid-template-columns: 38fr 62fr;
+    gap: var(--summary-gap) var(--column-gap);
+    align-items: start;
+  }
+  .summary-tables.has-today > .today-summary,
+  .summary-tables.has-today > .your-time { display: contents; }
+  .today-summary > .summary-intro { grid-area: 1 / 1; }
+  .today-summary > .time-table-wrap { grid-area: 2 / 1; }
+  .your-time > .summary-intro { grid-area: 1 / 2; }
+  .your-time > .time-table-wrap { grid-area: 2 / 2; }
+}
+
+/* Only the rows scroll: the column titles and the row adding them up stay in view. Eight rows show at
+   once, six in the compact panel, so the whole panel stays on screen. */
+.time-table-wrap { min-height: 0; max-height: calc(33px + 8 * 27px + 28px); overflow-y: auto; }
 
 .time-table {
   width: 100%;
@@ -496,14 +521,27 @@ button { cursor: pointer; }
   vertical-align: bottom;
 }
 
-.time-table thead th:nth-child(n + 2):nth-child(-n + 6) { color: rgba(217, 184, 117, 0.85); }
-.time-table thead th:first-child,
-.time-table thead th:nth-child(n + 7) { letter-spacing: 0.6px; }
+/* The cycles: the steps' numbers in gold. */
+.cycle-table thead th:nth-child(n + 2):nth-child(-n + 6) { color: rgba(217, 184, 117, 0.85); }
+.cycle-table thead th:first-child,
+.cycle-table thead th:nth-child(n + 7) { letter-spacing: 0.6px; }
 
 .time-table th:first-child { width: 7.5%; text-align: left; }
-.time-table th:nth-child(n + 2):nth-child(-n + 6) { width: 9.3%; }
-.time-table th:nth-child(n + 7) { width: 23%; }
+.cycle-table th:nth-child(n + 2):nth-child(-n + 6) { width: 9.3%; }
+.cycle-table th:nth-child(n + 7) { width: 23%; }
 .title-break { display: none; }
+
+/* Today's practices, in the narrower column. */
+.today-table thead th { letter-spacing: 0.6px; }
+.today-table th:first-child { width: 13%; }
+.today-table th:nth-child(2) { width: 18%; }
+.today-table th:nth-child(3) { width: 15%; }
+.today-table th:nth-child(4) { width: 29%; }
+.today-table th:nth-child(5) { width: 25%; }
+
+/* The practice just finished. */
+.today-table tbody tr.is-current { background: rgba(217, 184, 117, 0.07); }
+.today-table tbody tr.is-current th { color: var(--gold); }
 
 .time-table tbody th { color: var(--muted); font-weight: 500; }
 .time-table tbody td { color: rgba(245, 237, 217, 0.86); }
@@ -515,10 +553,15 @@ button { cursor: pointer; }
   .time-table thead th,
   .time-table tfoot th { letter-spacing: 0.4px; }
   .time-table thead th:first-child { letter-spacing: 0.2px; }
-  .time-table thead th:nth-child(n + 7) { font-size: 8.5px; letter-spacing: 0.3px; }
+  .cycle-table thead th:nth-child(n + 7),
+  .today-table thead th:nth-child(n + 4) { font-size: 8.5px; letter-spacing: 0.3px; }
   .time-table th:first-child { width: 10%; }
-  .time-table th:nth-child(n + 2):nth-child(-n + 6) { width: 10.4%; }
-  .time-table th:nth-child(n + 7) { width: 19%; }
+  .cycle-table th:nth-child(n + 2):nth-child(-n + 6) { width: 10.4%; }
+  .cycle-table th:nth-child(n + 7) { width: 19%; }
+  .today-table th:first-child { width: 14%; }
+  .today-table th:nth-child(2) { width: 19%; }
+  .today-table th:nth-child(3) { width: 15%; }
+  .today-table th:nth-child(n + 4) { width: 26%; }
   .title-break { display: inline; }
 }
 
@@ -943,7 +986,7 @@ button { cursor: pointer; }
   .setup-title { font-size: 28px; }
   .setup-fields { gap: 14px; }
   .setup-panel .summary { padding: 8px; }
-  .summary-panel { gap: 12px; padding: 22px; }
+  .summary-panel { --summary-gap: 12px; --column-gap: 28px; padding: 22px; }
   .completion { gap: 14px; }
   .completion-head { gap: 12px; }
   .seal { width: 31px; height: 31px; }
@@ -952,6 +995,7 @@ button { cursor: pointer; }
   .summary-intro { gap: 6px; }
   .summary-title { font-size: 21px; }
   .summary-note { font-size: 11px; }
+  .time-table-wrap { max-height: calc(41px + 6 * 24px + 25px); }
   .time-table { font-size: 11px; }
   .time-table th,
   .time-table td { height: 24px; }
@@ -960,10 +1004,15 @@ button { cursor: pointer; }
   .time-table thead th,
   .time-table tfoot th { letter-spacing: 0.4px; }
   .time-table thead th:first-child { letter-spacing: 0.2px; }
-  .time-table thead th:nth-child(n + 7) { font-size: 8.5px; letter-spacing: 0.3px; }
+  .cycle-table thead th:nth-child(n + 7),
+  .today-table thead th:nth-child(n + 4) { font-size: 8.5px; letter-spacing: 0.3px; }
   .time-table th:first-child { width: 10%; }
-  .time-table th:nth-child(n + 2):nth-child(-n + 6) { width: 10.4%; }
-  .time-table th:nth-child(n + 7) { width: 19%; }
+  .cycle-table th:nth-child(n + 2):nth-child(-n + 6) { width: 10.4%; }
+  .cycle-table th:nth-child(n + 7) { width: 19%; }
+  .today-table th:first-child { width: 14%; }
+  .today-table th:nth-child(2) { width: 19%; }
+  .today-table th:nth-child(3) { width: 15%; }
+  .today-table th:nth-child(n + 4) { width: 26%; }
   .title-break { display: inline; }
 }
 
@@ -994,7 +1043,7 @@ button { cursor: pointer; }
   .setup-panel { width: 100%; max-width: 440px; }
   /* The page scrolls instead of the table. */
   .summary-panel { align-self: center; width: 100%; max-width: 900px; max-height: none; }
-  .time-table-wrap { overflow: visible; }
+  .time-table-wrap { max-height: none; overflow: visible; }
   .time-table thead th,
   .time-table tfoot th,
   .time-table tfoot td { position: static; background: none; }
