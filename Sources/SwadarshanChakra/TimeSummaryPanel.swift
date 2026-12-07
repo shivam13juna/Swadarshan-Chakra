@@ -1,61 +1,40 @@
 import SwiftUI
 import MeditationCore
 
-/// The finished practice, above history on the completion screen: that it's complete, its time
-/// against the plan, and the way on. Below, side by side: today's practices so far, this one marked, with
-/// when each began, its cycles, its average per cycle, and its time, then the day together; and, wider,
-/// how this practice's time was spent: for each cycle, the time practiced in each of its five steps, the
-/// average per step, and the cycle's total, then all cycles together. Timed practice includes pauses with
-/// a step; freestyle excludes all pauses.
+/// The finished practice, on the completion screen: that it's complete, its time against the plan, and
+/// the way on. Below, side by side and of one height, so their rows and totals line up: this session's
+/// time, cycle by cycle, and, wider, today's practices so far, this one marked, with when each began, its
+/// cycles, its average per cycle, and its time, then the day together. Step by step, each cycle's time
+/// follows below the screen, before history (`Part.steps`). Timed practice includes pauses with a step;
+/// freestyle excludes all pauses.
 struct TimeSummaryPanel: View {
+    /// The panel on the completion screen, or the one below it, step by step.
+    enum Part { case summary, steps }
+
     @ObservedObject var model: SessionModel
-    /// The panel's whole width. Today's practices take the narrower share, beside this practice's time.
+    /// The panel's whole width. This session's cycles take the narrower share, beside today's practices.
     let width: CGFloat
     let compact: Bool
+    var part: Part = .summary
 
-    /// Wide enough for both tables side by side, each title on one line.
-    static let maximumWidth: CGFloat = 1240
+    static let maximumWidth: CGFloat = 900
 
     private var rowHeight: CGFloat { compact ? 24 : 27 }
-    /// A longer table scrolls within itself, so the whole panel stays on screen.
-    private var visibleRows: Int { compact ? 6 : 8 }
+    /// Side by side, the tables show this many rows at once and a longer one scrolls within itself, so the
+    /// completion screen stays on one screen.
+    private let sideRows = 6
+    /// Step by step, a longer table scrolls within itself too.
+    private var stepRows: Int { compact ? 6 : 8 }
     private var padding: CGFloat { compact ? 22 : 28 }
     private var spacing: CGFloat { compact ? 12 : 18 }
     private var columnGap: CGFloat { compact ? 28 : 40 }
 
     var body: some View {
-        let engine = model.engine
-        let today = model.history.records(on: model.insights.today)
         let content = width - 2 * padding
-        let todayWidth = ((content - columnGap) * 0.38).rounded()
         VStack(alignment: .leading, spacing: spacing) {
-            completion(engine)
-
-            rule
-
-            if today.isEmpty {
-                VStack(alignment: .leading, spacing: spacing) {
-                    timeIntro(engine)
-                    timeTable(engine)
-                }
-            } else {
-                // The intros share a row, and so do the tables, so their column titles line up. VoiceOver
-                // reads today's intro and table, then this practice's.
-                Grid(alignment: .topLeading, horizontalSpacing: columnGap, verticalSpacing: spacing) {
-                    GridRow {
-                        todayIntro.frame(width: todayWidth, alignment: .leading)
-                            .accessibilitySortPriority(4)
-                        timeIntro(engine).frame(width: content - columnGap - todayWidth, alignment: .leading)
-                            .accessibilitySortPriority(2)
-                    }
-                    GridRow {
-                        todayTable(today).frame(width: todayWidth)
-                            .accessibilitySortPriority(3)
-                        timeTable(engine).frame(width: content - columnGap - todayWidth)
-                            .accessibilitySortPriority(1)
-                    }
-                }
-                .accessibilityElement(children: .contain)
+            switch part {
+            case .summary: summary(content)
+            case .steps: steps(model.engine)
             }
         }
         .frame(width: content, alignment: .leading)
@@ -67,8 +46,46 @@ struct TimeSummaryPanel: View {
                 .overlay(RoundedRectangle(cornerRadius: 17).stroke(Palette.gold.opacity(0.17), lineWidth: 0.7))
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Your practice")
-        .accessibilityIdentifier("time-summary")
+        .accessibilityLabel(part == .summary ? "Your practice" : "Step by step")
+        .accessibilityIdentifier(part == .summary ? "time-summary" : "step-summary")
+    }
+
+    /// Complete, then this session's cycles beside today's practices. With nothing begun today (this one
+    /// began before midnight), this session's stand alone.
+    @ViewBuilder
+    private func summary(_ content: CGFloat) -> some View {
+        let engine = model.engine
+        let cycles = engine.stepSeconds.map { $0.reduce(0, +) }
+        let today = model.history.records(on: model.insights.today)
+        let sessionWidth = ((content - columnGap) * 0.3).rounded()
+        let todayWidth = content - columnGap - sessionWidth
+        // One height for both tables, rows and totals in line; past six rows the longer one scrolls.
+        let rows = min(max(cycles.count, today.count), sideRows)
+        let totals = cycles.count > 1 || today.count > 1
+        completion(engine)
+
+        rule
+
+        // The intros share a row, and so do the tables. VoiceOver reads this session's, then today's.
+        Grid(alignment: .topLeading, horizontalSpacing: columnGap, verticalSpacing: spacing) {
+            GridRow {
+                sessionIntro.frame(width: sessionWidth, alignment: .leading)
+                    .accessibilitySortPriority(4)
+                if !today.isEmpty {
+                    todayIntro.frame(width: todayWidth, alignment: .leading)
+                        .accessibilitySortPriority(2)
+                }
+            }
+            GridRow {
+                sessionTable(cycles, rows: rows, totals: totals).frame(width: sessionWidth)
+                    .accessibilitySortPriority(3)
+                if !today.isEmpty {
+                    todayTable(today, rows: rows, totals: totals).frame(width: todayWidth)
+                        .accessibilitySortPriority(1)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     /// Complete: the cycles done, the time practiced against the time planned, and the way on.
@@ -82,7 +99,8 @@ struct TimeSummaryPanel: View {
                     Text("Meditation complete")
                         .font(.system(size: compact ? 25 : 30, weight: .regular, design: .serif))
                         .foregroundColor(Palette.ivory).lineLimit(1).minimumScaleFactor(0.8)
-                    Text("\(engine.completedCycles) \(engine.completedCycles == 1 ? "cycle" : "cycles") completed")
+                    // This session's, apart from the day's below.
+                    Text("\(HistoryText.count(engine.completedCycles, "cycle")) completed this session")
                         .font(.system(size: 13)).foregroundColor(Palette.muted)
                 }
             }
@@ -131,43 +149,6 @@ struct TimeSummaryPanel: View {
         }
     }
 
-    // MARK: Your time
-
-    private func timeIntro(_ engine: SessionEngine) -> some View {
-        intro("YOUR TIME", "How you spent it.",
-              note: "The time practiced in each step, with each cycle's total and its average per step. " +
-                (engine.configuration.isTimed
-                 ? "Pauses with a step count; the cards and time away don't."
-                 : "Paused time, the cards, and time away don't count."))
-    }
-
-    /// For each cycle, the time practiced in each step, its average per step, and its total; then all together.
-    private func timeTable(_ engine: SessionEngine) -> some View {
-        let cycles = engine.stepSeconds
-        let inset = scrollBarInset(scrolls: cycles.count > visibleRows)
-        return VStack(spacing: 0) {
-            header(cycleTitles, shares: cycleShares, help: Self.cycleHelp, steps: 1...Stage.all.count)
-                .padding(.trailing, inset)
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(cycles.indices, id: \.self) { index in
-                        row(String(format: "%02d", index + 1), Self.stepValues(cycles[index], steps: Stage.all.count),
-                            shares: cycleShares)
-                            .accessibilityLabel(spoken("Cycle \(index + 1)", cycles[index], steps: Stage.all.count))
-                    }
-                }
-            }
-            .frame(height: CGFloat(min(cycles.count, visibleRows)) * rowHeight)
-            if cycles.count > 1 {
-                let together = (0..<Stage.all.count).map { step in cycles.map { $0[step] }.reduce(0, +) }
-                totalRule
-                row("ALL", Self.stepValues(together, steps: Stage.all.count * cycles.count), shares: cycleShares, emphasis: true)
-                    .padding(.trailing, inset)
-                    .accessibilityLabel(spoken("All \(cycles.count) cycles", together, steps: Stage.all.count * cycles.count))
-            }
-        }
-    }
-
     /// With scroll bars always shown, as with a mouse, rows that scroll give up the scroll bar's width. The
     /// titles and the row that adds them up give it up too, so the columns stay in line.
     private func scrollBarInset(scrolls: Bool) -> CGFloat {
@@ -175,19 +156,52 @@ struct TimeSummaryPanel: View {
         return NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
     }
 
+    // MARK: This session
+
+    private var sessionIntro: some View {
+        intro("THIS SESSION", "How you spent it.", note: "Each cycle's time; each step's is below.")
+    }
+
+    /// Each cycle's time, then all together, as tall as today's table beside it.
+    private func sessionTable(_ cycles: [TimeInterval], rows: Int, totals: Bool) -> some View {
+        let inset = scrollBarInset(scrolls: cycles.count > rows)
+        let total = cycles.reduce(0, +)
+        return VStack(spacing: 0) {
+            header(Self.sessionTitles, shares: Self.sessionShares, help: Self.sessionHelp)
+                .padding(.trailing, inset)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(cycles.indices, id: \.self) { index in
+                        row(String(format: "%02d", index + 1), [Self.clock(cycles[index])], shares: Self.sessionShares)
+                            .accessibilityLabel("Cycle \(index + 1): \(TimeText.duration(cycles[index]))")
+                    }
+                }
+            }
+            .frame(height: CGFloat(rows) * rowHeight)
+            if totals {
+                totalRule
+                row("ALL", [Self.clock(total)], shares: Self.sessionShares, emphasis: true)
+                    .padding(.trailing, inset)
+                    .accessibilityLabel("All \(HistoryText.count(cycles.count, "cycle")): \(TimeText.duration(total))")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("session-summary")
+    }
+
     // MARK: Today
 
     private var todayIntro: some View {
         intro("TODAY", "\(HistoryText.count(model.insights.todayTotals.cycles, "cycle")) so far.",
-              note: "Each practice begun today, with its cycles and time. This one is in gold.")
+              note: "Each practice begun today. This session is in gold.")
             .accessibilityIdentifier("today-title")
     }
 
     /// Today's practices so far, oldest first, the one just finished marked; then the day together. A busy
     /// day scrolls, showing the latest.
-    private func todayTable(_ records: [PracticeRecord]) -> some View {
+    private func todayTable(_ records: [PracticeRecord], rows: Int, totals showsTotal: Bool) -> some View {
         let totals = model.insights.todayTotals
-        let inset = scrollBarInset(scrolls: records.count > visibleRows)
+        let inset = scrollBarInset(scrolls: records.count > rows)
         return VStack(spacing: 0) {
             header(todayTitles, shares: todayShares, help: Self.todayHelp)
                 .padding(.trailing, inset)
@@ -197,19 +211,19 @@ struct TimeSummaryPanel: View {
                         ForEach(Array(records.enumerated()), id: \.element.id) { index, record in
                             let marked = record.id == model.finishedPracticeID
                             row(String(format: "%02d", index + 1), Self.sessionValues(record), shares: todayShares, marked: marked)
-                                .help(marked ? "This practice" : "")
+                                .help(marked ? "This session" : "")
                                 .accessibilityLabel(spokenSession(index + 1, record, marked: marked))
                                 .id(record.id)
                         }
                     }
                 }
-                .frame(height: CGFloat(min(records.count, visibleRows)) * rowHeight)
+                .frame(height: CGFloat(rows) * rowHeight)
                 .onAppear {
-                    guard records.count > visibleRows, let latest = records.last?.id else { return }
+                    guard records.count > rows, let latest = records.last?.id else { return }
                     DispatchQueue.main.async { proxy.scrollTo(latest, anchor: .bottom) }
                 }
             }
-            if records.count > 1 {
+            if showsTotal {
                 totalRule
                 row("TODAY", ["", "\(totals.cycles)", Self.perCycle(totals.seconds, totals.cycles),
                               Self.clock(TimeInterval(totals.seconds))], shares: todayShares, emphasis: true)
@@ -233,7 +247,52 @@ struct TimeSummaryPanel: View {
         cycles > 0 ? clock(Double(seconds) / Double(cycles)) : "—"
     }
 
+    // MARK: Step by step
+
+    /// Below the screen: for each cycle, the time practiced in each step, its average per step, and its
+    /// total; then all together.
+    @ViewBuilder
+    private func steps(_ engine: SessionEngine) -> some View {
+        intro("THIS SESSION", "Step by step.",
+              note: "The time practiced in each step, with each cycle's total and its average per step. " +
+                (engine.configuration.isTimed
+                 ? "Pauses with a step count; the cards and time away don't."
+                 : "Paused time, the cards, and time away don't count."))
+        stepTable(engine)
+    }
+
+    private func stepTable(_ engine: SessionEngine) -> some View {
+        let cycles = engine.stepSeconds
+        let inset = scrollBarInset(scrolls: cycles.count > stepRows)
+        return VStack(spacing: 0) {
+            header(cycleTitles, shares: cycleShares, help: Self.cycleHelp, steps: 1...Stage.all.count)
+                .padding(.trailing, inset)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(cycles.indices, id: \.self) { index in
+                        row(String(format: "%02d", index + 1), Self.stepValues(cycles[index], steps: Stage.all.count),
+                            shares: cycleShares)
+                            .accessibilityLabel(spoken("Cycle \(index + 1)", cycles[index], steps: Stage.all.count))
+                    }
+                }
+            }
+            .frame(height: CGFloat(min(cycles.count, stepRows)) * rowHeight)
+            if cycles.count > 1 {
+                let together = (0..<Stage.all.count).map { step in cycles.map { $0[step] }.reduce(0, +) }
+                totalRule
+                row("ALL", Self.stepValues(together, steps: Stage.all.count * cycles.count), shares: cycleShares, emphasis: true)
+                    .padding(.trailing, inset)
+                    .accessibilityLabel(spoken("All \(cycles.count) cycles", together, steps: Stage.all.count * cycles.count))
+            }
+        }
+    }
+
     // MARK: Tables
+
+    /// The cycle and its time, in shares of the narrower column.
+    private static let sessionShares: [CGFloat] = [0.4, 0.6]
+    private static let sessionTitles = ["CYCLE", "TIME"]
+    private static let sessionHelp = ["The cycle", "The time practiced in this cycle"]
 
     /// Cycle, the five steps, the average per step, and the cycle's total, in shares of the width. The
     /// wide panel gives the last two their titles on one line; the compact one sets them on two.
@@ -248,7 +307,7 @@ struct TimeSummaryPanel: View {
     private static let cycleHelp = ["The cycle"] + Stage.all.map { "Step \($0.id): \($0.label)" }
         + ["This cycle's average time per step", "The time practiced in this cycle, in all"]
 
-    /// Session, when it began, its cycles, its average per cycle, and its time, in the narrower column.
+    /// Session, when it began, its cycles, its average per cycle, and its time, in the wider column.
     private var todayShares: [CGFloat] {
         compact ? [0.14, 0.19, 0.15, 0.26, 0.26] : [0.13, 0.18, 0.15, 0.29, 0.25]
     }
@@ -338,7 +397,7 @@ struct TimeSummaryPanel: View {
 
     private func spokenSession(_ number: Int, _ record: PracticeRecord, marked: Bool) -> String {
         let cycles = record.completed ? HistoryText.count(record.cycles, "cycle") : "\(record.cycles) of \(record.planned) cycles"
-        return "Session \(number)\(marked ? ", this practice" : ""): began \(HistoryText.time(hour: record.start.hour, minute: record.start.minute)), "
+        return "Session \(number)\(marked ? ", this session" : ""): began \(HistoryText.time(hour: record.start.hour, minute: record.start.minute)), "
             + "\(cycles), \(TimeText.duration(Double(record.seconds))) in all" + perCycleSpoken(record.seconds, record.cycles)
     }
 

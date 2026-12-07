@@ -380,9 +380,8 @@ button { cursor: pointer; }
   flex-direction: column;
   align-self: center;
   gap: var(--summary-gap);
-  /* Wide enough on a large display for both tables side by side, every column title on one line. */
   container: summary / inline-size;
-  width: min(1240px, 100%);
+  width: min(900px, 100%);
   max-height: 100%;
   padding: 28px;
   border: 0.7px solid rgba(217, 184, 117, 0.17);
@@ -457,31 +456,45 @@ button { cursor: pointer; }
 
 .summary-note { color: var(--muted); font-size: 12px; line-height: 1.55; }
 
-/* Today's practices beside this practice's time, today narrower on the left. Their intros share a row,
-   and so do their tables, so the column titles line up. A narrow panel stacks them, today first. */
+/* This session's cycles beside today's practices, this session narrower on the left. Their intros share
+   a row, and so do their tables, of one height so their rows and totals line up: app.js fills out the
+   shorter with empty rows. With nothing begun today, this session's stand alone. A narrow panel stacks
+   them, this session first, without the empty rows. */
 .summary-tables { display: flex; flex-direction: column; gap: var(--summary-gap); }
-.today-summary,
-.your-time { display: flex; flex-direction: column; gap: var(--summary-gap); min-width: 0; }
+.this-session,
+.today-summary { display: flex; flex-direction: column; gap: var(--summary-gap); min-width: 0; }
 .today-summary[hidden] { display: none; }
+.time-table tbody tr.filler { border: 0; }
 
-@container summary (min-width: 880px) {
-  .summary-tables.has-today {
+@container summary (min-width: 600px) {
+  .summary-tables {
     display: grid;
-    grid-template-columns: 38fr 62fr;
+    grid-template-columns: 30fr 70fr;
     gap: var(--summary-gap) var(--column-gap);
-    align-items: start;
   }
-  .summary-tables.has-today > .today-summary,
-  .summary-tables.has-today > .your-time { display: contents; }
-  .today-summary > .summary-intro { grid-area: 1 / 1; }
-  .today-summary > .time-table-wrap { grid-area: 2 / 1; }
-  .your-time > .summary-intro { grid-area: 1 / 2; }
-  .your-time > .time-table-wrap { grid-area: 2 / 2; }
+  .this-session,
+  .today-summary { display: contents; }
+  .this-session > .summary-intro { grid-area: 1 / 1; }
+  .this-session > .time-table-wrap { grid-area: 2 / 1; }
+  .today-summary > .summary-intro { grid-area: 1 / 2; }
+  .today-summary > .time-table-wrap { grid-area: 2 / 2; }
+  /* The tables' boxes stretch to one height, and a table that doesn't scroll fills its box, so the totals
+     share a line in every browser, whatever height each gives a row. */
+  .summary-tables .time-table { height: 100%; }
 }
 
-/* Only the rows scroll: the column titles and the row adding them up stay in view. Eight rows show at
-   once, six in the compact panel, so the whole panel stays on screen. */
+@container summary (max-width: 599px) {
+  .time-table tbody tr.filler { display: none; }
+}
+
+/* Step by step, below the completion screen and before history. */
+.step-panel { margin: 0 auto 32px; }
+
+/* Only the rows scroll: the column titles and the row adding them up stay in view. Side by side, six
+   rows show at once, so the completion screen stays on one screen; step by step, eight, six in the
+   compact panel. */
 .time-table-wrap { min-height: 0; max-height: calc(33px + 8 * 27px + 28px); overflow-y: auto; }
+.summary-tables .time-table-wrap { max-height: calc(33px + 6 * 27px + 28px); }
 
 .time-table {
   width: 100%;
@@ -531,7 +544,11 @@ button { cursor: pointer; }
 .cycle-table th:nth-child(n + 7) { width: 23%; }
 .title-break { display: none; }
 
-/* Today's practices, in the narrower column. */
+/* This session: each cycle and its time, in the narrower column. */
+.session-table thead th { letter-spacing: 0.6px; }
+.time-table.session-table th:first-child { width: 40%; }
+
+/* Today's practices, in the wider column. */
 .today-table thead th { letter-spacing: 0.6px; }
 .today-table th:first-child { width: 13%; }
 .today-table th:nth-child(2) { width: 18%; }
@@ -995,7 +1012,9 @@ button { cursor: pointer; }
   .summary-intro { gap: 6px; }
   .summary-title { font-size: 21px; }
   .summary-note { font-size: 11px; }
-  .time-table-wrap { max-height: calc(41px + 6 * 24px + 25px); }
+  .step-panel { margin-bottom: 24px; }
+  .time-table-wrap,
+  .summary-tables .time-table-wrap { max-height: calc(41px + 6 * 24px + 25px); }
   .time-table { font-size: 11px; }
   .time-table th,
   .time-table td { height: 24px; }
@@ -1043,7 +1062,8 @@ button { cursor: pointer; }
   .setup-panel { width: 100%; max-width: 440px; }
   /* The page scrolls instead of the table. */
   .summary-panel { align-self: center; width: 100%; max-width: 900px; max-height: none; }
-  .time-table-wrap { max-height: none; overflow: visible; }
+  .time-table-wrap,
+  .summary-tables .time-table-wrap { max-height: none; overflow: visible; }
   .time-table thead th,
   .time-table tfoot th,
   .time-table tfoot td { position: static; background: none; }

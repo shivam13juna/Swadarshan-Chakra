@@ -65,8 +65,8 @@ struct MeditationView: View {
     }
 
     /// One continuous scroll, with a deliberate boundary between practice and history. At ordinary
-    /// window sizes the history heading is visible at the foot of the opening screen; completion, with
-    /// today's practices beside this one's, can push it a little further down.
+    /// window sizes the history heading is visible at the foot of the opening screen; on completion the
+    /// session's time step by step comes first, at the foot of the screen, then history.
     private func scrollingOverview(compact: Bool, width: CGFloat) -> some View {
         GeometryReader { scroll in
             let practiceHeight = max(compact ? 500 : 580, scroll.size.height - (compact ? 154 : 164))
@@ -92,6 +92,12 @@ struct MeditationView: View {
                             practiceFooter
                         }
                         .padding(.bottom, compact ? 24 : 32)
+                        if model.engine.phase != .ready {
+                            TimeSummaryPanel(model: model, width: min(width, TimeSummaryPanel.maximumWidth),
+                                             compact: compact, part: .steps)
+                                .frame(maxWidth: .infinity)
+                                .padding(.bottom, compact ? 24 : 32)
+                        }
                         JourneyView(model: model, width: min(width - historyPadding * 2, 1424), compact: compact,
                                     addedPractice: addedPractice)
                             .padding(.horizontal, historyPadding)

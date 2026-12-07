@@ -648,18 +648,19 @@ function renderOverview() {
     renderToday();
   } else {
     const count = engine.completedCycles;
-    setText(byId("completed-cycles"), `${count} ${count === 1 ? "cycle" : "cycles"} completed`);
+    // This session's, apart from the day's below.
+    setText(byId("completed-cycles"), `${HistoryText.count(count, "cycle")} completed this session`);
     // Timed practice includes pauses with a step; freestyle excludes pauses and has no planned time.
     setText(byId("practiced-time"), TimeText.elapsed(engine.activeSeconds));
     setText(byId("planned-time"), TimeText.elapsed(engine.configuration.plannedSeconds));
     byId("planned-divider").hidden = !engine.configuration.isTimed;
     byId("planned-summary").hidden = !engine.configuration.isTimed;
-    setText(byId("time-summary-note"), "The time practiced in each step, with each cycle's total and its average per step. "
+    setText(byId("step-summary-note"), "The time practiced in each step, with each cycle's total and its average per step. "
       + (engine.configuration.isTimed ? "Pauses with a step count; the cards and time away don't."
         : "Paused time, the cards, and time away don't count."));
     setShortcut("Return", "Practice again");
     renderTimeSummary();
-    renderTodaySummary();
+    renderSummaryTables();
   }
   renderJourney();
   layoutOrbit();
@@ -1108,29 +1109,53 @@ function renderTimeSummary() {
   timeAll.replaceChildren(...(cycles.length > 1 ? [timeRow("All", together, STAGES.length * cycles.length)] : []));
 }
 
-// MARK: Today, beside your time (TimeSummaryPanel's todayTable)
+// MARK: This session beside today (TimeSummaryPanel's sessionTable and todayTable)
 
-const summaryTables = byId("summary-tables");
 const todaySummary = byId("today-summary");
 const todayTableWrap = byId("today-table-wrap");
+const sessionRows = byId("session-rows");
+const sessionAll = byId("session-all");
 const todayRows = byId("today-rows");
 const todayAll = byId("today-all");
-let shownToday = null;
+/// Side by side, the tables show this many rows at once; a longer one scrolls within itself.
+const SIDE_ROWS = 6;
+let shownTables = null;
 
 const perCycle = (seconds, cycles) => (cycles > 0 ? clock(seconds / cycles) : "—");
 
-/// Today's practices so far, oldest first, the one just finished marked; then the day together. A busy
-/// day scrolls, showing the latest. With nothing begun today, your time has the whole width.
-function renderTodaySummary() {
+/// Empty rows that bring a table to the height of the one beside it. Stacked, they're hidden.
+function fillerRows(count, columns) {
+  return Array.from({ length: Math.max(0, count) }, () => {
+    const row = make("tr", "filler");
+    row.setAttribute("aria-hidden", "true");
+    const cell = make("td");
+    cell.colSpan = columns;
+    row.append(cell);
+    return row;
+  });
+}
+
+/// This session's cycles, each with its time, then all together; beside them, of one height so their
+/// rows and totals line up, today's practices so far, oldest first, the one just finished marked, then
+/// the day together. Past six rows the longer table scrolls, today's showing the latest. With nothing
+/// begun today, this session's stand alone.
+function renderSummaryTables() {
+  const cycles = engine.stepSeconds.map((seconds) => seconds.reduce((sum, value) => sum + value, 0));
   const records = history.recordsOn(insights.today);
-  const key = JSON.stringify([insights.today, finishedPracticeId,
+  const key = JSON.stringify([cycles, insights.today, finishedPracticeId,
     records.map((record) => [record.id, record.start, record.seconds, record.cycles, record.planned])]);
-  if (key === shownToday) return;
-  shownToday = key;
+  if (key === shownTables) return;
+  shownTables = key;
+  const rows = Math.min(Math.max(cycles.length, records.length), SIDE_ROWS);
+  const totals = cycles.length > 1 || records.length > 1;
+
+  sessionRows.replaceChildren(...cycles.map((seconds, index) => tableRow(pad2(index + 1), [clock(seconds)])),
+    ...fillerRows(rows - cycles.length, 2));
+  sessionAll.replaceChildren(...(totals ? [tableRow("All", [clock(cycles.reduce((sum, value) => sum + value, 0))])] : []));
+
   todaySummary.hidden = records.length === 0;
-  summaryTables.classList.toggle("has-today", records.length > 0);
-  const totals = insights.todayTotals;
-  setText(byId("today-summary-title"), `${HistoryText.count(totals.cycles, "cycle")} so far.`);
+  const day = insights.todayTotals;
+  setText(byId("today-summary-title"), `${HistoryText.count(day.cycles, "cycle")} so far.`);
   todayRows.replaceChildren(...records.map((record, index) => {
     // When it began, its cycles ("2 of 3" when it ended early), its average per cycle, and its time.
     const row = tableRow(pad2(index + 1), [HistoryText.time(record.time.hour, record.time.minute),
@@ -1138,13 +1163,13 @@ function renderTodaySummary() {
       perCycle(record.seconds, record.cycles), clock(record.seconds)]);
     if (record.id === finishedPracticeId) {
       row.classList.add("is-current");
-      row.title = "This practice";
-      row.firstElementChild.append(make("span", "visually-hidden", ", this practice"));
+      row.title = "This session";
+      row.firstElementChild.append(make("span", "visually-hidden", ", this session"));
     }
     return row;
-  }));
-  todayAll.replaceChildren(...(records.length > 1
-    ? [tableRow("Today", ["", String(totals.cycles), perCycle(totals.seconds, totals.cycles), clock(totals.seconds)])]
+  }), ...fillerRows(rows - records.length, 5));
+  todayAll.replaceChildren(...(totals
+    ? [tableRow("Today", ["", String(day.cycles), perCycle(day.seconds, day.cycles), clock(day.seconds)])]
     : []));
   todayTableWrap.scrollTop = todayTableWrap.scrollHeight;
 }

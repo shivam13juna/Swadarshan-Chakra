@@ -68,7 +68,7 @@ No Mac, or nothing to install? The same practice runs in any modern browser at *
 2. Open the zip and drag **Swadarshan Chakra** into your **Applications** folder.
 3. Open it. The first time, macOS says it can't verify the app, because it isn't notarized by Apple. Click **Done**, open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You only need to do this once.
 
-Swadarshan Chakra lives in your **menu bar** as a small gold chakra. Click it to open the meditation; right-click it to quit. Closing the window (the **×** at the top right, or <kbd>⌘</kbd> <kbd>W</kbd>) ends any practice, and the chakra opens the setup screen again.
+Swadarshan Chakra lives in your **menu bar** as a small gold chakra, with the number of cycles you've done today beside it in golden yellow. The number counts from midnight and includes practices added by hand or imported from a backup. Click the chakra to open the meditation; right-click it to quit. Closing the window (the **×** at the top right, or <kbd>⌘</kbd> <kbd>W</kbd>) ends any practice, and the chakra opens the setup screen again.
 
 > [!NOTE]
 > On an Intel Mac, build the app from source. See [For developers](#for-developers).
@@ -130,18 +130,20 @@ Each cycle opens with a short card: the gold chakra turning in the same soft gol
 
 ### 5. Finish
 
-![The completed practice: time practiced and planned, then today's practices so far, this one marked, beside a breakdown of this one by step and cycle](docs/screenshots/complete.jpg)
+![The completed practice: time practiced and planned, then this session's cycles beside today's practices so far, this one marked](docs/screenshots/complete.jpg)
 
-When the last cycle ends, the main panel shows how many cycles you completed and how long you actually practiced. In timed modes, that includes time paused with a step in front of you. Freestyle counts only time spent running; pauses are excluded from both the total and each step's time. Time away doesn't count in either mode: in another app, or with your Mac asleep or locked.
+When the last cycle ends, the main panel shows how many cycles you completed this session and how long you actually practiced. In timed modes, that includes time paused with a step in front of you. Freestyle counts only time spent running; pauses are excluded from both the total and each step's time. Time away doesn't count in either mode: in another app, or with your Mac asleep or locked.
 
 Below that, two tables sit side by side, so the whole summary fits on one screen.
 
-- **Today**, on the left, counts the cycles you've done today and lists every practice begun today, oldest first. The one you just finished is marked in gold. Each row shows when it started, its cycles (*2 of 3* if it ended early), **Average per cycle**, and **Time practiced**. With more than one practice, a last row adds up the day. Practices added by hand or imported from a backup count too.
-- **Your time**, on the right and wider, shows how you spent this practice. Each cycle has a row with the time you gave each of the five steps, then **Average per step** and **Total this cycle**. With more than one cycle, a last row adds them all up.
+- **This session**, on the left, shows how you spent it: each cycle's time. With more than one cycle, a last row adds them all up.
+- **Today**, on the right and wider, counts the cycles you've done today and lists every practice begun today, oldest first. This session is marked in gold. Each row shows when it started, its cycles (*2 of 3* if it ended early), **Average per cycle**, and **Time practiced**. A last row adds up the day. Practices added by hand or imported from a backup count too.
 
-Each table shows eight rows at once (six in a smaller window) and scrolls within itself after that; its column titles and last row stay in view. A busy day opens scrolled to your latest practice. In a narrow window or on a phone, **Today** comes first and **Your time** below it.
+The two tables are always the same height, so their rows and totals line up. Each shows up to six rows and scrolls within itself after that, keeping its column titles and last row in view. A busy day opens scrolled to your latest practice. In a narrow window or on a phone, **This session** comes first and **Today** below it.
 
-Below the summary, [your practice history](#your-journey) already includes this session. Scroll down or choose **View history** to see it.
+Just below the screen, **Step by step** breaks this session down further: a row per cycle with the time you gave each of the five steps, then **Average per step** and **Total this cycle**.
+
+Further down, [your practice history](#your-journey) already includes this session. Scroll down or choose **View history** to see it.
 
 Press <kbd>Return</kbd> to practice again.
 

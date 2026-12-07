@@ -238,6 +238,10 @@ final class SessionModel: NSObject, ObservableObject {
 
     /// Today on this Mac's clock.
     var today: Int { PracticeTime(clock())?.dayNumber ?? insights.today }
+
+    /// The cycles of every practice begun today on this Mac's clock, imported and added ones too: the
+    /// number beside the menu-bar icon. Unlike `insights`, it turns to the new day at midnight.
+    var cyclesToday: Int { history.records(on: today).reduce(0) { $0 + $1.cycles } }
     var currentDate: Date { clock() }
 
     enum AddPracticeError: LocalizedError {

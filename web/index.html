@@ -146,8 +146,8 @@
             </div>
           </form>
 
-          <!-- The finished practice: that it's complete, its time against the plan, then today's practices
-               so far beside how its time was spent (TimeSummaryPanel) -->
+          <!-- The finished practice: that it's complete, its time against the plan, then its cycles beside
+               today's practices so far (TimeSummaryPanel) -->
           <section id="time-summary" class="summary-panel" aria-labelledby="completion-title">
             <div class="completion">
               <div class="completion-head">
@@ -168,14 +168,33 @@
               </div>
             </div>
             <div class="setup-rule" aria-hidden="true"></div>
-            <!-- Today on the left, narrower; how this practice's time was spent on the right. Stacked, today
-                 first, when the panel is narrow. -->
+            <!-- This session's cycles on the left, narrower; today's practices on the right. Of one height, so
+                 their rows and totals line up. Stacked, this session first, when the panel is narrow. -->
             <div id="summary-tables" class="summary-tables">
+              <div class="this-session">
+                <div class="summary-intro">
+                  <p class="eyebrow">This session</p>
+                  <h3 id="session-summary-title" class="summary-title">How you spent it.</h3>
+                  <p class="summary-note">Each cycle's time; each step's is below.</p>
+                </div>
+                <div class="time-table-wrap">
+                  <table class="time-table session-table" aria-labelledby="session-summary-title">
+                    <thead>
+                      <tr>
+                        <th scope="col" title="The cycle">Cycle</th>
+                        <th scope="col" title="The time practiced in this cycle">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody id="session-rows"></tbody>
+                    <tfoot id="session-all"></tfoot>
+                  </table>
+                </div>
+              </div>
               <div id="today-summary" class="today-summary">
                 <div class="summary-intro">
                   <p class="eyebrow">Today</p>
                   <h3 id="today-summary-title" class="summary-title"></h3>
-                  <p class="summary-note">Each practice begun today, with its cycles and time. This one is in gold.</p>
+                  <p class="summary-note">Each practice begun today. This session is in gold.</p>
                 </div>
                 <div id="today-table-wrap" class="time-table-wrap">
                   <table class="time-table today-table" aria-labelledby="today-summary-title">
@@ -190,31 +209,6 @@
                     </thead>
                     <tbody id="today-rows"></tbody>
                     <tfoot id="today-all"></tfoot>
-                  </table>
-                </div>
-              </div>
-              <div class="your-time">
-                <div class="summary-intro">
-                  <p class="eyebrow">Your time</p>
-                  <h3 id="time-summary-title" class="summary-title">How you spent it.</h3>
-                  <p id="time-summary-note" class="summary-note"></p>
-                </div>
-                <div class="time-table-wrap">
-                  <table class="time-table cycle-table" aria-labelledby="time-summary-title">
-                    <thead>
-                      <tr>
-                        <th scope="col" title="The cycle">Cycle</th>
-                        <th scope="col" title="Step 1: बीज रूप — परमधाम में">01</th>
-                        <th scope="col" title="Step 2: विश्व महाराजन — सतयुग में">02</th>
-                        <th scope="col" title="Step 3: पूज्य स्वरूप — द्वापर युग में">03</th>
-                        <th scope="col" title="Step 4: परम पवित्र ब्राह्मण — संगम युग में">04</th>
-                        <th scope="col" title="Step 5: फरिश्ता स्वरूप">05</th>
-                        <th scope="col" title="This cycle's average time per step">Average <br class="title-break">per step</th>
-                        <th scope="col" title="The time practiced in this cycle, in all">Total <br class="title-break">this cycle</th>
-                      </tr>
-                    </thead>
-                    <tbody id="time-rows"></tbody>
-                    <tfoot id="time-all"></tfoot>
                   </table>
                 </div>
               </div>
@@ -233,6 +227,33 @@
           </label>
         </footer>
         </div>
+
+        <!-- The finished practice step by step, below the completion screen (TimeSummaryPanel's steps). -->
+        <section id="step-summary" class="summary-panel step-panel" aria-labelledby="step-summary-title">
+          <div class="summary-intro">
+            <p class="eyebrow">This session</p>
+            <h3 id="step-summary-title" class="summary-title">Step by step.</h3>
+            <p id="step-summary-note" class="summary-note"></p>
+          </div>
+          <div class="time-table-wrap">
+            <table class="time-table cycle-table" aria-labelledby="step-summary-title">
+              <thead>
+                <tr>
+                  <th scope="col" title="The cycle">Cycle</th>
+                  <th scope="col" title="Step 1: बीज रूप — परमधाम में">01</th>
+                  <th scope="col" title="Step 2: विश्व महाराजन — सतयुग में">02</th>
+                  <th scope="col" title="Step 3: पूज्य स्वरूप — द्वापर युग में">03</th>
+                  <th scope="col" title="Step 4: परम पवित्र ब्राह्मण — संगम युग में">04</th>
+                  <th scope="col" title="Step 5: फरिश्ता स्वरूप">05</th>
+                  <th scope="col" title="This cycle's average time per step">Average <br class="title-break">per step</th>
+                  <th scope="col" title="The time practiced in this cycle, in all">Total <br class="title-break">this cycle</th>
+                </tr>
+              </thead>
+              <tbody id="time-rows"></tbody>
+              <tfoot id="time-all"></tfoot>
+            </table>
+          </div>
+        </section>
 
         <!-- Summary, past sessions, then patterns (JourneyView). -->
         <section id="journey" class="journey" aria-labelledby="journey-title">

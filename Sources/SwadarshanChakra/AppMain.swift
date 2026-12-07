@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import MeditationCore
 
@@ -18,9 +19,41 @@ final class MeditationWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
+/// The menu-bar item: the icon, then the cycles practiced today, as other menu-bar apps show a number
+/// beside theirs. The number is golden yellow on a dark menu bar, and a deeper gold on a light one.
+@MainActor
+enum MenuBarItem {
+    /// Figures of one width, so the item keeps its size as the number grows within a digit count.
+    private static let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
+    private static let gold = NSColor(name: "MenuBarGold") { appearance in
+        let dark = [.darkAqua, .vibrantDark].contains(appearance.bestMatch(from: [.darkAqua, .vibrantDark, .aqua, .vibrantLight]))
+        return dark ? NSColor(srgbRed: 0.96, green: 0.76, blue: 0.31, alpha: 1)
+                    : NSColor(srgbRed: 0.54, green: 0.38, blue: 0.04, alpha: 1)
+    }
+
+    static func style(_ button: NSButton, icon brandIcon: NSImage) {
+        let icon = brandIcon.copy() as! NSImage
+        icon.size = NSSize(width: 20, height: 20)
+        icon.isTemplate = false
+        button.image = icon
+        button.imagePosition = .imageLeading
+        button.imageScaling = .scaleProportionallyDown
+        button.font = font
+    }
+
+    static func show(_ cycles: Int, on button: NSButton) {
+        let today = "\(HistoryText.count(cycles, "cycle")) today"
+        button.attributedTitle = NSAttributedString(string: "\(cycles)", attributes: [.font: font, .foregroundColor: gold])
+        button.toolTip = "Swadarshan Chakra · \(today)"
+        button.setAccessibilityLabel("Swadarshan Chakra, \(today)")
+        button.setAccessibilityHelp("Opens the meditation")
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
+    private var cyclesWatch: AnyCancellable?
     private var window: MeditationWindow?
     private var model: SessionModel!
     private var artwork: ArtworkLibrary!
@@ -141,18 +174,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func configureStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         guard let button = statusItem.button else { return }
-        let icon = artwork.brandIcon.copy() as! NSImage
-        icon.size = NSSize(width: 20, height: 20)
-        icon.isTemplate = false
-        button.image = icon
-        button.imageScaling = .scaleProportionallyDown
-        button.toolTip = "Swadarshan Chakra · Open meditation"
-        button.setAccessibilityLabel("Open Swadarshan Chakra meditation")
+        MenuBarItem.style(button, icon: artwork.brandIcon)
         button.target = self
         button.action = #selector(statusItemClicked)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        showCyclesToday()
+        // A practice saved, added, or imported changes the number, and so does midnight, asleep or awake.
+        cyclesWatch = model.$history.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.showCyclesToday() }
+        }
+        for name in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange] {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.showCyclesToday() }
+            }
+        }
+    }
+
+    private func showCyclesToday() {
+        guard let button = statusItem?.button, let model else { return }
+        MenuBarItem.show(model.cyclesToday, on: button)
     }
 
     private func configureApplicationMenu() {
@@ -597,6 +639,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         try require(probe.insights.todayTotals.practices == 4 && probe.insights.todayTotals.cycles == 4,
                     "Setup's today counts every practice and cycle kept today")
+        try require(probe.cyclesToday == 4, "The menu bar counts the same cycles today")
         probe.showJourney()
         try require(probe.journeyRequested, "Setup can be taken down to the journey")
         probe.journeyRequested = false

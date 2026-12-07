@@ -27,7 +27,8 @@ enum PreviewRenderer {
                     ("wide-between-steps", 2560, 1080), ("compact-between-steps", 1024, 640),
                     ("portrait-between-steps", 900, 1440), ("first-step-card", 1440, 900),
                     ("summary", 1440, 900), ("compact-summary", 1024, 640), ("busy-summary", 1440, 900),
-                    ("medium-summary", 1280, 800), ("wide-summary", 2560, 1440),
+                    ("medium-summary", 1280, 800), ("wide-summary", 2560, 1440), ("steps-summary", 1440, 900),
+                    ("menu-bar", 420, 64),
                     ("journey", 1440, 900), ("compact-journey", 1024, 640), ("wide-journey", 2560, 1440),
                     ("journey-empty", 1440, 900), ("ready-empty", 1440, 900), ("manual-practice", 520, 560)
                 ]
@@ -39,7 +40,8 @@ enum PreviewRenderer {
                     let root = name == "manual-practice"
                         ? AnyView(ManualPracticeView(model: model, onSave: { _ in }).frame(width: width, height: height).background(Palette.panel))
                         : AnyView(MeditationView(model: model, artwork: artwork))
-                    let host = NSHostingView(rootView: root)
+                    let host: NSView = name == "menu-bar" ? menuBar(artwork: artwork, width: width, height: height)
+                                                          : NSHostingView(rootView: root)
                     let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: width, height: height),
                                           styleMask: .borderless, backing: .buffered, defer: false)
                     window.isReleasedWhenClosed = false
@@ -50,6 +52,11 @@ enum PreviewRenderer {
                     // partway through the two-second turn from Sat Yuga to Dwapar Yuga.
                     let settle: UInt64 = name == "turning-hand" ? 1_200 : (Self.turns[name] == nil ? 350 : 2_600)
                     try await Task.sleep(nanoseconds: settle * 1_000_000)
+                    if name == "steps-summary" {
+                        // Scrolled down past the completion screen, to the session step by step.
+                        scrollOverview(in: host, by: height - 280)
+                        try await Task.sleep(nanoseconds: 350_000_000)
+                    }
                     guard host.bounds.size == NSSize(width: width, height: height) else {
                         throw NSError(domain: "Preview", code: 1, userInfo: [NSLocalizedDescriptionKey: "Layout exceeded the requested display size for \(name): \(host.bounds.size), expected \(width) × \(height)"])
                     }
@@ -71,6 +78,43 @@ enum PreviewRenderer {
                 exit(1)
             }
         }
+    }
+
+    /// The menu-bar item at a few counts, on a dark menu bar above a light one.
+    private static func menuBar(artwork: ArtworkLibrary, width: CGFloat, height: CGFloat) -> NSView {
+        let canvas = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        for dark in [true, false] {
+            let bar = NSView(frame: NSRect(x: 0, y: dark ? height / 2 : 0, width: width, height: height / 2))
+            bar.wantsLayer = true
+            bar.layer?.backgroundColor = NSColor(white: dark ? 0.17 : 0.92, alpha: 1).cgColor
+            bar.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            var x: CGFloat = 14
+            for cycles in [0, 7, 24, 108] {
+                // A plain button, styled as the status item's: a status-bar button lays out only in the menu bar.
+                let button = NSButton(frame: .zero)
+                button.isBordered = false
+                MenuBarItem.style(button, icon: artwork.brandIcon)
+                MenuBarItem.show(cycles, on: button)
+                let size = button.fittingSize
+                button.frame = NSRect(x: x, y: ((height / 2 - size.height) / 2).rounded(), width: size.width, height: size.height)
+                bar.addSubview(button)
+                x += button.frame.width + 26
+            }
+            canvas.addSubview(bar)
+        }
+        return canvas
+    }
+
+    /// Scrolls the screen's own scroll view, the tallest, down by `distance`.
+    private static func scrollOverview(in view: NSView, by distance: CGFloat) {
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            [view as? NSScrollView].compactMap { $0 } + view.subviews.flatMap(scrollViews)
+        }
+        guard let scroll = scrollViews(view).max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }),
+              let document = scroll.documentView else { return }
+        let y = document.isFlipped ? distance : document.frame.height - scroll.contentView.bounds.height - distance
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     /// A finished practice of a minute per step whose steps took different times: most their full
