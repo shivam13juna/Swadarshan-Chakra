@@ -95,6 +95,7 @@ enum CoreCheckRunner {
             ("Freestyle steps", suite.testFreestyleStepsLastUntilThePractitionerMovesOn),
             ("Freestyle pauses never count", suite.testFreestylePausesNeverCountAsPractice),
             ("Freestyle preferences", suite.testFreestylePreferencesKeepTheTimeLastEntered),
+            ("Space from a pause resumes and moves on", suite.testSpaceFromAPauseResumesAndMovesOn),
             ("Going back gives a step a fresh sitting", suite.testGoingBackGivesTheStepAFreshSitting),
             ("Going back across a cycle", suite.testGoingBackAcrossACycleUndoesItsCompletion),
             ("Going back only where there is a step before", suite.testGoingBackOnlyWhereThereIsAStepBefore),

@@ -503,54 +503,18 @@ function preloadArtwork() {
 
 // MARK: The halves of a practice screen (StepZones.swift)
 
-const STEP_SIDES = {
-  previous: { label: "Previous step", arrow: "M9.5 3.5 5 8l4.5 4.5" },
-  next: { label: "Next step", arrow: "M6.5 3.5 11 8l-4.5 4.5" },
-};
-/// How long a resting pointer keeps a half's cue.
-const CUE_MILLISECONDS = 2000;
-let cuedZone = null;
-let cueTimer = null;
-
-/// The half a moving pointer is in shows its cue, until the pointer rests or leaves.
-function cueZone(zone) {
-  window.clearTimeout(cueTimer);
-  if (cuedZone !== zone) {
-    cuedZone?.classList.remove("is-cued");
-    zone?.classList.add("is-cued");
-    cuedZone = zone;
-  }
-  if (zone) cueTimer = window.setTimeout(() => cueZone(null), CUE_MILLISECONDS);
-}
-
-/// Each practice screen's two halves, beneath its controls: a click on the right half moves on, as Space
-/// does, and on the left half it goes back a step, as ⌘Z does. Pointing at a half fades in its cue.
+/// Each practice screen's two halves, beneath its controls: a click anywhere on the right half moves on,
+/// as Space does, and on the left half it goes back a step, as ⌘Z does. Nothing marks them.
 const stepZones = [views.card, views.dial, views.stage].flatMap((view) => {
   const zones = make("div", "step-zones");
-  const pair = Object.entries(STEP_SIDES).map(([side, { label, arrow }]) => {
+  const pair = [["previous", "Previous step"], ["next", "Next step"]].map(([side, label]) => {
     const zone = make("button", `step-zone is-${side}`);
     zone.type = "button";
     zone.tabIndex = -1;
     zone.dataset.action = side;
     zone.setAttribute("aria-label", label);
-    const cue = make("span", "step-cue");
-    cue.setAttribute("aria-hidden", "true");
-    const disc = make("span", "step-cue-disc");
-    const icon = document.createElementNS(SVG, "svg");
-    icon.setAttribute("class", "icon");
-    icon.setAttribute("viewBox", "0 0 16 16");
-    const path = document.createElementNS(SVG, "path");
-    path.setAttribute("d", arrow);
-    icon.append(path);
-    disc.append(icon);
-    cue.append(disc, make("span", "step-cue-label", label));
-    zone.append(cue);
     // A click leaves the focus where it was, so Return never presses a half by surprise.
     zone.addEventListener("mousedown", (event) => event.preventDefault());
-    zone.addEventListener("pointermove", (event) => {
-      if (event.pointerType !== "touch" && !zone.disabled) cueZone(zone);
-    });
-    zone.addEventListener("pointerleave", () => { if (cuedZone === zone) cueZone(null); });
     return zone;
   });
   zones.append(...pair);
@@ -559,24 +523,22 @@ const stepZones = [views.card, views.dial, views.stage].flatMap((view) => {
   return pair;
 });
 
-/// The halves work only while the practice runs, and the left one only when there is a step before.
+/// The right half works while the practice runs and from a pause, which it resumes; the left half only
+/// while it runs, with a step to go back to.
 function renderStepZones() {
   const running = engine.phase === "running";
   for (const zone of stepZones) {
-    const disabled = !running || (zone.dataset.action === "previous" && !engine.hasPreviousStage);
+    const disabled = zone.dataset.action === "previous"
+      ? !(running && engine.hasPreviousStage)
+      : !(running || engine.phase === "paused");
     if (zone.disabled !== disabled) zone.disabled = disabled;
-    if (disabled && cuedZone === zone) cueZone(null);
   }
 }
 
-// A scalloped seal, like the app's "checkmark.seal" symbol.
-byId("seal-outline").setAttribute("d", Array.from({ length: 121 }, (_, index) => {
-  const angle = (index / 120) * 2 * Math.PI;
-  const radius = 16 + 1.3 * Math.cos(angle * 12);
-  const x = 20 + radius * Math.cos(angle);
-  const y = 20 + radius * Math.sin(angle);
-  return `${index ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`;
-}).join("") + "Z");
+/// When the page last came back into focus. The click that brings it back, as one returns from another
+/// window, is not a click on the practice: from a pause it would otherwise move on at once.
+let focusedAt = -Infinity;
+const bringsPageBack = () => now() - focusedAt < 0.5;
 
 // MARK: Orbit layout (OrbitView.swift)
 
@@ -1570,8 +1532,8 @@ document.addEventListener("click", (event) => {
   if (!button || button.disabled) return;
   switch (button.dataset.action) {
     case "pause": pause(); break;
-    case "next": nextStage(); break;
-    case "previous": previousStage(); break;
+    case "next": if (!bringsPageBack()) nextStage(); break;
+    case "previous": if (!bringsPageBack()) previousStage(); break;
     case "resume": resume(); break;
     case "restart": request("restart"); break;
     case "end": request("end"); break;
@@ -1668,7 +1630,8 @@ document.addEventListener("keydown", (event) => {
 
   if (event.key === " " || event.code === "Space") {
     if (modified) return;
-    if (engine.phase === "running") {
+    // Space moves on; from a pause it resumes and moves on at once.
+    if (engine.phase === "running" || engine.phase === "paused") {
       event.preventDefault();
       nextStage(eventTime(event), event.repeat);
     } else if (!spaceBelongsTo(target)) {
@@ -1742,6 +1705,7 @@ window.addEventListener("blur", () => {
 });
 
 window.addEventListener("focus", () => {
+  focusedAt = now();
   window.clearTimeout(absenceCheck);
   if (inFront()) setPresent(true);
 });

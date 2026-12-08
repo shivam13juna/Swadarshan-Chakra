@@ -31,7 +31,7 @@ struct DialCardView: View {
                     .accessibilityIdentifier("dial-card")
 
                 // As on the steps: a click on the right half begins the step, on the left goes back.
-                StepZones(model: model, engine: engine, inset: padding)
+                StepZones(model: model, engine: engine)
 
                 // Same corner placement as the step screens, so the cycle box stays put as the card fades.
                 VStack(spacing: 0) {

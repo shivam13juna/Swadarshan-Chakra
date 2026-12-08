@@ -1329,84 +1329,23 @@ button { cursor: pointer; }
 
 .pause-reason { color: rgba(255, 255, 255, 0.85); font-size: 11px; }
 
-/* StepZones: the two halves of a practice screen, beneath its controls. A click on the right half moves
-   on, as Space does; on the left half it goes back a step, as ⌘Z does. Pointing at a half fades in a cue
-   along its edge, which fades again once the pointer has rested for two seconds (app.js). */
+/* StepZones: the two halves of a practice screen, beneath its controls. A click anywhere on the right
+   half moves on, as Space does; on the left half it goes back a step, as ⌘Z does. Nothing marks them. */
 .step-zones { position: absolute; inset: 0; display: flex; }
 
 .step-zone {
-  position: relative;
-  display: flex;
   flex: 1;
-  align-items: center;
   min-width: 0;
   padding: 0;
   border: 0;
   background: none;
-  color: #fff;
   cursor: default;
   -webkit-user-select: none;
   user-select: none;
   touch-action: manipulation;
 }
 
-.step-zone.is-previous { justify-content: flex-start; padding-left: max(var(--edge), env(safe-area-inset-left)); }
-.step-zone.is-next { justify-content: flex-end; padding-right: max(var(--edge), env(safe-area-inset-right)); }
 .step-zone:focus-visible { outline: none; }
-
-/* A soft shade along the edge, under the cue. */
-.step-zone::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 260px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.25s ease-in-out;
-}
-
-.step-zone.is-previous::before { left: 0; background: linear-gradient(to right, rgba(0, 0, 0, 0.42), transparent); }
-.step-zone.is-next::before { right: 0; background: linear-gradient(to left, rgba(0, 0, 0, 0.42), transparent); }
-
-/* Halfway up: an arrow in a dark disc, like the screen's own buttons, above what a click there does. */
-.step-cue {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 11px;
-  opacity: 0;
-  transition: opacity 0.25s ease-in-out;
-}
-
-.step-cue-disc {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  border: 0.7px solid rgba(255, 255, 255, 0.25);
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.32);
-}
-
-.step-cue-disc .icon { width: 19px; height: 19px; stroke-width: 1.8; }
-
-.step-cue-label {
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.2;
-  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.55);
-  white-space: nowrap;
-}
-
-.step-zone.is-cued::before,
-.step-zone.is-cued .step-cue,
-.step-zone:focus-visible::before,
-.step-zone:focus-visible .step-cue { opacity: 1; }
-
-.step-zone:active:not(:disabled)::before,
-.step-zone:active:not(:disabled) .step-cue { opacity: 0.65; }
 
 /* Only a practice screen's buttons take clicks; anywhere else a click falls through to its halves. */
 .stage-overlay,
@@ -1911,9 +1850,7 @@ button { cursor: pointer; }
   .view,
   .view.is-visible,
   .stage-layer,
-  .stage-layer .stage-large,
-  .step-zone::before,
-  .step-cue { transition: none; }
+  .stage-layer .stage-large { transition: none; }
   .cycle-chakra.is-turning,
   .brand-mark img { animation: none; }
 }

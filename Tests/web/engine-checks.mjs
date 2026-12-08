@@ -224,13 +224,13 @@ check("pausing on the card begins the cycle, paused with a full step", () => {
   equal(engine.remainingSeconds, 60, "full step");
 });
 
-check("pause keeps the exact remaining time and ignores Space", () => {
+check("pause keeps the exact remaining time", () => {
   const engine = stageEngine();
   engine.begin(perStep(1, 1), 0);
   engine.tick(0);
   engine.tick(12.5);
   engine.pause(12.5);
-  equal(engine.nextStage(20), false, "Space while paused");
+  equal(engine.tick(20), false, "the timer waits");
   engine.resume(50);
   near(engine.remainingSeconds, 47.5, "remaining");
   engine.tick(51);
@@ -419,7 +419,6 @@ check("freestyle pauses never count as practice", () => {
   engine.begin(Config.freestyle(1), 0);
   engine.pause(10);
   equal(engine.tick(20), false, "paused timer stays stopped");
-  equal(engine.nextStage(30), false, "Space does not advance a pause");
   engine.resume(40);
   equal(engine.activeSeconds, 10, "manual pause excluded");
   equal(JSON.stringify(engine.stepSeconds), "[[10,0,0,0,0]]", "step excludes pause too");
@@ -471,6 +470,52 @@ check("freestyle pauses never count as practice", () => {
 });
 
 const steps = (engine) => JSON.stringify(engine.stepSeconds);
+
+check("Space from a pause resumes and moves on", () => {
+  const engine = stageEngine();
+  engine.begin(perStep(2, 1), 0);
+  engine.tick(20);
+  engine.pause(20);
+  equal(engine.nextStage(25, { isRepeat: true }), false, "a held key");
+  equal(engine.phase, "paused", "still paused");
+  equal(engine.nextStage(30), true, "Space from the pause");
+  equal(engine.phase, "running", "running again");
+  equal(engine.stageIndex, 1, "on to step 2");
+  equal(engine.remainingSeconds, 60, "its full time");
+  equal(steps(engine), "[[30,0,0,0,0]]", "the pause counts with step 1, as Esc would count it");
+  equal(engine.transitionCount, 1, "one transition");
+  equal(engine.nextStage(30.5, { isRepeat: true }), false, "held on, it moves no further");
+  const cards = new SessionEngine();
+  cards.begin(perStep(1, 1), 0);
+  cards.pause(1);
+  equal(cards.nextStage(5), true, "from a pause begun on the Cycle 1 card");
+  equal(cards.isIntroducingStage, true, "to step 2's card");
+  equal(steps(cards), "[[4,0,0,0,0]]", "the pause counts with step 1");
+  const free = stageEngine();
+  free.begin(Config.freestyle(1), 0);
+  free.tick(10);
+  free.pause(10);
+  equal(free.nextStage(50), true, "freestyle");
+  equal(steps(free), "[[10,0,0,0,0]]", "a freestyle pause never counts");
+  const away = stageEngine();
+  away.begin(perStep(1, 1), 0);
+  away.tick(10);
+  away.setPresent(false, 10.5);
+  away.setPresent(true, 100);
+  equal(away.nextStage(105), true, "after time away");
+  equal(steps(away), "[[15,0,0,0,0]]", "time away never counts; the pause since coming back does");
+  const last = stageEngine();
+  last.begin(perStep(1, 1), 0);
+  for (let time = 1; time <= 4; time += 1) last.nextStage(time);
+  last.pause(5);
+  equal(last.nextStage(6), true, "from a pause on the last step");
+  equal([last.phase, last.completedCycles].join(), "complete,1", "it finishes the practice");
+  const asking = stageEngine();
+  asking.begin(perStep(1, 1), 0);
+  asking.requestConfirmation("restart", 5);
+  equal(asking.nextStage(6), false, "while a question is asked");
+  equal(asking.phase, "confirming", "still asking");
+});
 
 check("going back gives a step a fresh sitting", () => {
   // 10 s on step 1, Space by mistake, ⌘Z on the next step's card, then a whole minute: the minute is kept.

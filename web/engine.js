@@ -254,7 +254,15 @@ export class SessionEngine {
     return false;
   }
 
+  /// Space, or a click on the right half: the step on view moves on, and on a card its step begins at
+  /// once. From a pause it resumes first, the pause ending as Esc would end it, and the step moves on.
   nextStage(now, { eventTime = now, isRepeat = false, maximumGap = null } = {}) {
+    if (this.phase === "paused") {
+      if (isRepeat) return false;
+      this.resume(now);
+      this.#advance(now, false);
+      return true;
+    }
     if (this.phase !== "running" || isRepeat) return false;
     // A queued key event belonging to a previous stage/session must not affect the new one.
     if (eventTime < this.stageStartedAt) return false;

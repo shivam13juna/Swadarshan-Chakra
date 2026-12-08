@@ -98,6 +98,8 @@ public struct SessionEngine: Sendable {
         return false
     }
 
+    /// Space, or a click on the right half: the step on view moves on, and on a card its step begins at
+    /// once. From a pause it resumes first, the pause ending as Esc would end it, and the step moves on.
     @discardableResult
     public mutating func nextStage(
         at now: TimeInterval,
@@ -105,6 +107,12 @@ public struct SessionEngine: Sendable {
         isRepeat: Bool = false,
         maximumGap: TimeInterval? = nil
     ) -> Bool {
+        if phase == .paused {
+            guard !isRepeat else { return false }
+            resume(at: now)
+            advance(at: now, automatic: false)
+            return true
+        }
         guard phase == .running, !isRepeat else { return false }
         let eventTime = eventTime ?? now
         // A queued key event belonging to a previous stage/session must not affect the new one.

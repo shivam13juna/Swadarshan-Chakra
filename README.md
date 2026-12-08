@@ -103,8 +103,8 @@ Each step fills your screen, as in [the five steps](#the-five-steps) above.
 - A thin white bar along the bottom edge shows how much of the step's time is left, unless you've turned it off. It is full as the step begins, empties as the time runs out, and holds still while paused.
 - When a step's time is up, the next one begins by itself, after [a short card](#3-before-each-step) showing where it stands in the cycle of ages. Ready sooner? Press <kbd>Space</kbd>, or click anywhere on the right half of the screen. In freestyle there is no countdown and no bar: each step waits for your <kbd>Space</kbd> or click.
 - Moved on too soon? Press <kbd>⌘</kbd> <kbd>Z</kbd>, or click anywhere on the left half of the screen, to go back to the step before, even from the card that follows it. That step begins again at once with its full time, and only this new sitting counts: what it had before is let go, and so is any time on the step you left, which starts afresh when you reach it again. Going back from a cycle's first step returns to the last step of the cycle before, which is then no longer complete. The first step of a practice has nothing before it, and a finished practice stays finished.
-- Point at either half of the screen and a soft cue fades in at its edge, saying what a click there does: **‹ Previous step** or **Next step ›**. It fades again once the pointer rests for two seconds, so the picture stays clear. The cards before each step and each cycle work the same way. On the web, <kbd>Ctrl</kbd> <kbd>Z</kbd> goes back off Apple devices; on an iPad, tap either half.
-- <kbd>Esc</kbd> pauses, and <kbd>Esc</kbd> again carries on. In timed modes the countdown waits, but time paused with the step still counts as practice, so you can give it longer. In freestyle, paused time never counts. From the pause you can also restart or end the practice. The pause screen shows the keys for all three.
+- Nothing marks the two halves, so the picture stays as it is. The cards before each step and each cycle work the same way. On the web, <kbd>Ctrl</kbd> <kbd>Z</kbd> goes back off Apple devices; on an iPad, tap either half.
+- <kbd>Esc</kbd> pauses, and <kbd>Esc</kbd> again carries on. In timed modes the countdown waits, but time paused with the step still counts as practice, so you can give it longer. In freestyle, paused time never counts. From the pause, <kbd>Space</kbd> or a click on the right half carries on and moves to the next step at once. You can also restart or end the practice there; the pause screen shows the keys for those.
 - The **×** in the top-right corner (or <kbd>⌘</kbd> <kbd>W</kbd>) ends the practice and closes the window. The chakra in the menu bar opens the setup screen again.
 - If you switch to another app or your Mac goes to sleep, the practice pauses and waits for you. Nothing moves on while you're away.
 
@@ -183,7 +183,7 @@ You can also switch at any time, as in any Mac app: click the green window butto
 | Keys | Action |
 |---|---|
 | <kbd>Return</kbd> | Begin · Resume · Practice again |
-| <kbd>Space</kbd> | Next step, or start a step right away from its card (or click the right half of the screen) |
+| <kbd>Space</kbd> | Next step, or start a step right away from its card; from a pause, carry on to the next step (or click the right half of the screen) |
 | <kbd>⌘</kbd> <kbd>Z</kbd> | Back to the step before, during practice (or click the left half) |
 | <kbd>Esc</kbd> | Pause · Resume |
 | <kbd>⌘</kbd> <kbd>J</kbd> | Down to your journey |

@@ -169,7 +169,6 @@ final class SessionEngineTests {
         engine.pause(at: 23)
         Check.equal(engine.remainingSeconds, 37)
         engine.tick(at: 400)
-        Check.isFalse(engine.nextStage(at: 400))
         Check.equal(engine.remainingSeconds, 37)
         engine.resume(at: 400)
         engine.tick(at: 410)
@@ -746,7 +745,6 @@ final class SessionEngineTests {
         engine.begin(try! SessionConfiguration(freestyleCycles: 1), at: 0)
         engine.pause(at: 10)
         Check.isFalse(engine.tick(at: 20))
-        Check.isFalse(engine.nextStage(at: 30))
         engine.resume(at: 40)
         Check.equal(engine.activeSeconds, 10)
         Check.equal(engine.stepSeconds, [[10, 0, 0, 0, 0]])
@@ -813,6 +811,62 @@ final class SessionEngineTests {
         SessionPreferences.save(total(4, 20), to: defaults)
         Check.equal(SessionPreferences.load(from: defaults), total(4, 20))
         Check.equal(SessionPreferences.loadTimed(from: defaults), total(4, 20))
+    }
+
+    func testSpaceFromAPauseResumesAndMovesOn() {
+        // Timed: the pause counts with the step, as Esc would count it, and the next step begins at once.
+        var engine = stageEngine()
+        engine.begin(configuration(2), at: 0)
+        engine.tick(at: 20)
+        engine.pause(at: 20)
+        Check.isFalse(engine.nextStage(at: 25, isRepeat: true))
+        Check.equal(engine.phase, .paused)
+        Check.isTrue(engine.nextStage(at: 30))
+        Check.equal(engine.phase, .running)
+        Check.equal(engine.stageIndex, 1)
+        Check.equal(engine.remainingSeconds, 60)
+        Check.equal(engine.stepSeconds, [[30, 0, 0, 0, 0]])
+        Check.equal(engine.transitionCount, 1)
+        Check.isFalse(engine.nextStage(at: 30.5, isRepeat: true))
+        Check.equal(engine.stageIndex, 1)
+        // With cards: paused on the Cycle 1 card, the first step began; Space moves on to the next one's card.
+        var cards = SessionEngine()
+        cards.begin(configuration(), at: 0)
+        cards.pause(at: 1)
+        Check.isTrue(cards.nextStage(at: 5))
+        Check.isTrue(cards.isIntroducingStage)
+        Check.equal(cards.stageIndex, 1)
+        Check.equal(cards.stepSeconds, [[4, 0, 0, 0, 0]])
+        // Freestyle: the pause never counts.
+        var free = stageEngine()
+        free.begin(try! SessionConfiguration(freestyleCycles: 1), at: 0)
+        free.tick(at: 10)
+        free.pause(at: 10)
+        Check.isTrue(free.nextStage(at: 50))
+        Check.equal(free.stageIndex, 1)
+        Check.equal(free.stepSeconds, [[10, 0, 0, 0, 0]])
+        // After time away, the time away never counts; the pause since coming back does.
+        var away = stageEngine()
+        away.begin(configuration(), at: 0)
+        away.tick(at: 10)
+        away.setPresent(false, at: 10.5)
+        away.setPresent(true, at: 100)
+        Check.isTrue(away.nextStage(at: 105))
+        Check.equal(away.stageIndex, 1)
+        Check.equal(away.stepSeconds, [[15, 0, 0, 0, 0]])
+        // On the last step, it finishes the practice; a question being asked still holds everything.
+        var last = stageEngine()
+        last.begin(configuration(), at: 0)
+        for now in 1...4 { last.nextStage(at: Double(now)) }
+        last.pause(at: 5)
+        Check.isTrue(last.nextStage(at: 6))
+        Check.equal(last.phase, .complete)
+        Check.equal(last.completedCycles, 1)
+        var asking = stageEngine()
+        asking.begin(configuration(), at: 0)
+        asking.requestConfirmation(.restart, at: 5)
+        Check.isFalse(asking.nextStage(at: 6))
+        Check.equal(asking.phase, .confirming)
     }
 
     func testGoingBackGivesTheStepAFreshSitting() {

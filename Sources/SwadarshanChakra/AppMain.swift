@@ -512,12 +512,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return nil
         }
         if event.keyCode == 49 && modifiers.isEmpty {
-            if model.engine.phase == .running {
+            // Space moves on; from a pause it resumes and moves on at once.
+            if model.engine.phase == .running || model.engine.phase == .paused {
                 model.nextStage(eventTime: event.timestamp, isRepeat: event.isARepeat)
                 return nil
             }
             // Outside practice, Space belongs to the focused control or the scroll view, including
-            // history's calendar, session disclosures, and backup menu. Paused practice still ignores it.
+            // history's calendar, session disclosures, and backup menu. A question being asked ignores it.
             if model.engine.phase == .ready || model.engine.phase == .complete { return event }
             return nil
         }
@@ -847,6 +848,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             throw failure(6, "The step bar did not hold still while paused")
         }
         print("PASS The step bar empties with the live timer and holds still while paused")
+
+        // The halves of the screen, clicked as a pointer would, starting from the pause above: the left
+        // one waits, the right one resumes and moves on, then the left goes back and the right moves on.
+        func click(across fraction: CGFloat) async throws {
+            let point = NSPoint(x: screens.frame.width * fraction, y: screens.frame.height * 0.55)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: SessionModel.now,
+                                                     windowNumber: screens.windowNumber, context: nil, eventNumber: 0,
+                                                     clickCount: 1, pressure: 1) else { continue }
+                screens.sendEvent(event)
+            }
+            try await Task.sleep(nanoseconds: 700_000_000)
+        }
+        let onStep = probe.engine.stageIndex
+        try await click(across: 0.25)
+        guard probe.engine.phase == .paused, probe.engine.stageIndex == onStep else {
+            throw failure(7, "A click on the left half of a paused step changed the practice")
+        }
+        try await click(across: 0.75)
+        guard probe.engine.phase == .running, probe.engine.stageIndex == onStep + 1, probe.engine.isIntroducingStage else {
+            throw failure(8, "A click on the right half of a paused step did not resume and move on to the next step's card")
+        }
+        try await click(across: 0.25)
+        guard probe.engine.phase == .running, probe.engine.stageIndex == onStep, !probe.engine.isIntroducing else {
+            throw failure(9, "A click on the left half of that card did not go back to the step before")
+        }
+        try await click(across: 0.75)
+        guard probe.engine.stageIndex == onStep + 1, probe.engine.isIntroducingStage else {
+            throw failure(10, "A click on the right half of a step did not move on")
+        }
+        print("PASS Clicks: the right half resumes from a pause and moves on; the left goes back")
     }
 
     private func runSmokeTest() {
@@ -1012,10 +1044,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 key(53, "\u{1b}", repeatKey: true)
                 try await settle()
                 try require(model.engine.phase == .paused, "Holding Escape down pauses only once")
-                key(49, " ")
-                try await settle()
-                try require(model.engine.phase == .paused && model.engine.stageIndex == 1,
-                            "Space stays inactive while paused")
                 key(6, "z", modifiers: .command)
                 try await settle()
                 try require(model.engine.phase == .paused && model.engine.stageIndex == 1, "⌘Z stays inactive while paused")
@@ -1062,6 +1090,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 model.confirm()
                 try require(model.engine.phase == .running && model.engine.stageIndex == 0 && model.engine.isIntroducingCycle,
                             "Confirmed restart returns to the Cycle 1 card")
+                model.pause()
+                key(49, " ")
+                try await settle()
+                try require(model.engine.phase == .running && model.engine.stageIndex == 1 && model.engine.isIntroducingStage,
+                            "Space from a pause resumes and moves on to the next step's card")
                 // Closing (a × button, the red window button, or ⌘W) ends the practice at once and leaves
                 // the app in the menu bar, which opens the setup screen again.
                 window?.performClose(nil)

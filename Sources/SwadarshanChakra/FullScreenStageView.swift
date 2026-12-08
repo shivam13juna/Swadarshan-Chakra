@@ -39,7 +39,7 @@ struct FullScreenStageView: View {
                 }.allowsHitTesting(false).accessibilityHidden(true)
 
                 // Below the controls, the two halves: a click on the right moves on, on the left goes back.
-                StepZones(model: model, engine: engine, inset: padding)
+                StepZones(model: model, engine: engine)
 
                 // Only the buttons take clicks; anywhere else, a click falls through to the halves.
                 VStack(spacing: 0) {
