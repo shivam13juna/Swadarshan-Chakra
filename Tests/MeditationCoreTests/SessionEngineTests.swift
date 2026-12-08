@@ -815,6 +815,163 @@ final class SessionEngineTests {
         Check.equal(SessionPreferences.loadTimed(from: defaults), total(4, 20))
     }
 
+    func testGoingBackGivesTheStepAFreshSitting() {
+        // 10 s on step 1, Space by mistake, ⌘Z on the next step's card, and then a whole minute:
+        // the minute is what step 1 keeps.
+        var engine = SessionEngine()
+        engine.begin(configuration(), at: 0)
+        Check.isFalse(engine.hasPreviousStage)
+        Check.isTrue(engine.tick(at: 6))
+        engine.tick(at: 16)
+        Check.isTrue(engine.nextStage(at: 16))
+        Check.isTrue(engine.isIntroducingStage)
+        Check.isTrue(engine.hasPreviousStage)
+        Check.isTrue(engine.previousStage(at: 17))
+        Check.isFalse(engine.isIntroducing)
+        Check.equal(engine.stageIndex, 0)
+        Check.equal(engine.remainingSeconds, 60)
+        Check.equal(engine.progress, 0)
+        Check.equal(engine.activeSeconds, 0)
+        Check.equal(engine.stepSeconds, [[0, 0, 0, 0, 0]])
+        Check.equal(engine.transitionCount, 2)
+        Check.isTrue(engine.tick(at: 77))
+        Check.equal(engine.stepSeconds, [[60, 0, 0, 0, 0]])
+        Check.equal(engine.activeSeconds, 60)
+        Check.isTrue(engine.isIntroducingStage)
+        Check.equal(engine.stageIndex, 1)
+        // From within step 2, 20 s and a 10 s pause into it: both steps' time goes, and step 1 begins again.
+        Check.isTrue(engine.tick(at: 80))
+        engine.tick(at: 90)
+        engine.pause(at: 90)
+        engine.resume(at: 100)
+        engine.tick(at: 110)
+        Check.equal(engine.stepSeconds, [[60, 30, 0, 0, 0]])
+        Check.isTrue(engine.previousStage(at: 110))
+        Check.equal(engine.stageIndex, 0)
+        Check.equal(engine.stepSeconds, [[0, 0, 0, 0, 0]])
+        Check.equal(engine.activeSeconds, 0)
+        Check.equal(engine.remainingSeconds, 60)
+        Check.equal(engine.transitionCount, 4)
+        // Moving on again, step 2 starts afresh too; each step counts only its last sitting.
+        engine.tick(at: 125)
+        Check.isTrue(engine.nextStage(at: 125))
+        Check.isTrue(engine.nextStage(at: 126))
+        engine.tick(at: 131)
+        Check.equal(engine.stepSeconds, [[15, 5, 0, 0, 0]])
+        Check.equal(engine.activeSeconds, 20)
+        // Freestyle goes back the same way.
+        var free = stageEngine()
+        free.begin(try! SessionConfiguration(freestyleCycles: 1), at: 0)
+        free.nextStage(at: 30)
+        free.tick(at: 45)
+        Check.isTrue(free.previousStage(at: 45))
+        Check.equal(free.stageIndex, 0)
+        Check.equal(free.activeSeconds, 0)
+        free.tick(at: 100)
+        Check.equal(free.stepSeconds, [[55, 0, 0, 0, 0]])
+    }
+
+    func testGoingBackAcrossACycleUndoesItsCompletion() {
+        var engine = stageEngine()
+        engine.begin(configuration(2), at: 0)
+        for now in 1...5 { engine.nextStage(at: Double(now)) }
+        Check.equal(engine.completedCycles, 1)
+        Check.equal(engine.stepSeconds, [[1, 1, 1, 1, 1], [0, 0, 0, 0, 0]])
+        engine.tick(at: 8)
+        Check.isTrue(engine.previousStage(at: 8))
+        Check.equal(engine.completedCycles, 0)
+        Check.equal(engine.currentCycle, 1)
+        Check.equal(engine.stageIndex, 4)
+        Check.equal(engine.stepSeconds, [[1, 1, 1, 1, 0]])
+        Check.equal(engine.activeSeconds, 4)
+        Check.equal(engine.remainingSeconds, 60)
+        // Moving on completes the cycle anew, with step 5's new time.
+        engine.tick(at: 20)
+        Check.isTrue(engine.nextStage(at: 20))
+        Check.equal(engine.completedCycles, 1)
+        Check.equal(engine.stepSeconds, [[1, 1, 1, 1, 12], [0, 0, 0, 0, 0]])
+        Check.equal(engine.activeSeconds, 16)
+        // From the card that opens the next cycle: back to the last step of the one before, without a card.
+        var cards = SessionEngine()
+        cards.begin(configuration(2), at: 0)
+        for now in 1...10 { cards.nextStage(at: Double(now)) }
+        Check.isTrue(cards.isIntroducingCycle)
+        Check.equal(cards.currentCycle, 2)
+        Check.isTrue(cards.previousStage(at: 10.5))
+        Check.isFalse(cards.isIntroducing)
+        Check.equal(cards.currentCycle, 1)
+        Check.equal(cards.completedCycles, 0)
+        Check.equal(cards.stageIndex, 4)
+        Check.equal(cards.stepSeconds, [[1, 1, 1, 1, 0]])
+        Check.equal(cards.stepSeconds.joined().reduce(0, +), cards.activeSeconds)
+    }
+
+    func testGoingBackOnlyWhereThereIsAStepBefore() {
+        var engine = SessionEngine()
+        Check.isFalse(engine.previousStage(at: 0))
+        engine.begin(configuration(), at: 0)
+        Check.isFalse(engine.previousStage(at: 1))
+        Check.isTrue(engine.isIntroducingCycle)
+        engine.tick(at: 3)
+        Check.isFalse(engine.previousStage(at: 4))
+        Check.isTrue(engine.isIntroducingStage)
+        engine.tick(at: 6)
+        engine.tick(at: 10)
+        Check.isFalse(engine.previousStage(at: 10))
+        Check.equal(engine.stepSeconds, [[4, 0, 0, 0, 0]])
+        Check.equal(engine.transitionCount, 0)
+        engine.nextStage(at: 11)
+        // Held ⌘Z goes back once; a press made before this card is stale; a pause holds still.
+        Check.isFalse(engine.previousStage(at: 11.5, isRepeat: true))
+        Check.isFalse(engine.previousStage(at: 12, eventTime: 10.9))
+        engine.pause(at: 12)
+        Check.isFalse(engine.previousStage(at: 13))
+        Check.equal(engine.stageIndex, 1)
+        engine.resume(at: 20)
+        Check.isTrue(engine.previousStage(at: 21))
+        Check.equal(engine.stageIndex, 0)
+        // A finished practice stays finished.
+        for now in 22...30 { engine.nextStage(at: Double(now)) }
+        Check.equal(engine.phase, .complete)
+        Check.isFalse(engine.previousStage(at: 31))
+        Check.equal(engine.phase, .complete)
+        Check.equal(engine.completedCycles, 1)
+        // So does a question being asked.
+        var asking = stageEngine()
+        asking.begin(configuration(), at: 0)
+        asking.nextStage(at: 5)
+        asking.requestConfirmation(.end, at: 6)
+        Check.isFalse(asking.previousStage(at: 7))
+        Check.equal(asking.stageIndex, 1)
+    }
+
+    func testGoingBackAsAStepEndsAndAfterAGap() {
+        // A step whose time has just run out, unseen, is still the one left: back to the step before it.
+        var engine = stageEngine()
+        engine.begin(configuration(1, 0, 10), at: 0)
+        engine.nextStage(at: 5)
+        Check.isTrue(engine.previousStage(at: 15.5))
+        Check.equal(engine.stageIndex, 0)
+        Check.equal(engine.remainingSeconds, 10)
+        Check.equal(engine.activeSeconds, 0)
+        Check.equal(engine.transitionCount, 2)
+        // Just after a step ends by itself, within the moment Space would be taken as part of that
+        // ending, going back is not swallowed: it brings the step that ended back, with its full time.
+        engine.tick(at: 25.5)
+        Check.equal(engine.stageIndex, 1)
+        Check.isTrue(engine.previousStage(at: 25.625, eventTime: 25.625))
+        Check.equal(engine.stageIndex, 0)
+        Check.equal(engine.remainingSeconds, 10)
+        Check.equal(engine.activeSeconds, 0)
+        // A long unobserved gap pauses instead, as Space does, and nothing is let go.
+        engine.tick(at: 26.5)
+        engine.nextStage(at: 27)
+        Check.isFalse(engine.previousStage(at: 200, maximumGap: 2.5))
+        Check.equal(engine.phase, .paused)
+        Check.equal(engine.stageIndex, 1)
+        Check.equal(engine.stepSeconds, [[1.375, 0, 0, 0, 0]])
+    }
+
     func testMissingAndInvalidPreferencesUseSensibleDefaults() {
         let suite = "com.swadarshan.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

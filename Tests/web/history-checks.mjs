@@ -309,6 +309,22 @@ check("practices from the engine", () => {
   quick.begin(new SessionConfiguration(1, PER_STEP, 0, 2), 0);
   for (let now = 2; now <= 10; now += 2) quick.tick(now);
   equal([quick.phase, isWorthKeeping(quick)], ["complete", true], "so is a whole cycle");
+  // Going back lets go of a step's minute: the practice kept with it leaves the history, and returns
+  // under the same entry once it has a minute again.
+  const undone = new SessionEngine(0);
+  undone.begin(new SessionConfiguration(1, PER_STEP, 1, 0), 0);
+  undone.tick(60);
+  equal(isWorthKeeping(undone), true, "a minute of step 1");
+  const kept = new PracticeHistory([finished]);
+  kept.upsert(recordFromEngine("z", start, undone, "web"));
+  undone.previousStage(61);
+  equal(isWorthKeeping(undone), false, "let go by going back");
+  kept.remove("z");
+  kept.remove("not-here");
+  equal(kept.records.map((record) => record.id), ["x"], "it leaves the history");
+  undone.tick(121);
+  kept.upsert(recordFromEngine("z", start, undone, "web"));
+  equal([kept.records.map((record) => record.id), kept.records.at(-1).seconds], [["x", "z"], 60], "and returns once it has a minute");
 });
 
 check("words and numbers", () => {

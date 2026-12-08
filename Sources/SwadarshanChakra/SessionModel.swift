@@ -159,6 +159,15 @@ final class SessionModel: NSObject, ObservableObject {
         if transitioned { announceStage() }
     }
 
+    /// ⌘Z, or a click on the left half of a step or its card: back to the step before, which begins
+    /// again with its full time. What it and the step being left had practiced is let go.
+    func previousStage(eventTime: TimeInterval? = nil, isRepeat: Bool = false) {
+        let wentBack = engine.previousStage(at: Self.now, eventTime: eventTime, isRepeat: isRepeat,
+                                            maximumGap: maximumUnobservedGap)
+        updateTimer()
+        if wentBack { announceStage() }
+    }
+
     func pause(reason: String = "Your practice is paused.", away: Bool = false) {
         pauseReason = reason
         if away { engine.pauseAtLastSample(at: Self.now) }
@@ -348,17 +357,28 @@ final class SessionModel: NSObject, ObservableObject {
 
     /// Each practice is saved as it goes, at every step, cycle, and pause, so little is lost if the Mac
     /// stops; and once more as it ends, however it ends. It is kept once it has a minute of practice,
-    /// or a whole cycle.
+    /// or a whole cycle; going back a step can leave a practice kept earlier with neither, and it goes
+    /// again until it has one.
     private func savePractice(ending: Bool = false) {
         guard let practice else { return }
         let ending = ending || engine.phase == .complete
         let state = [engine.transitionCount, engine.completedCycles, engine.phase == .running ? 1 : 0]
+        let kept = savedState != nil
         if ending {
             self.practice = nil
             savedState = nil
             finishedPracticeID = practice.id
         }
-        guard PracticeRecord.isWorthKeeping(engine), ending || state != savedState,
+        guard PracticeRecord.isWorthKeeping(engine) else {
+            if kept {
+                savedState = nil
+                history.remove(id: practice.id)
+                store.save(history)
+                refreshInsights()
+            }
+            return
+        }
+        guard ending || state != savedState,
               let record = PracticeRecord(id: practice.id, start: practice.start, engine: engine, device: "mac") else { return }
         if !ending { savedState = state }
         history.upsert(record)

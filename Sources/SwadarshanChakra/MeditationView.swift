@@ -64,17 +64,21 @@ struct MeditationView: View {
         }
     }
 
-    /// One continuous scroll, with a deliberate boundary between practice and history. At ordinary
-    /// window sizes the history heading is visible at the foot of the opening screen; on completion the
-    /// session's time step by step comes first, at the foot of the screen, then history.
+    /// One continuous scroll, with a deliberate boundary between practice and history. The practice and
+    /// its footer fill the opening screen exactly, so nothing below them shows until one scrolls down, or
+    /// follows the footer's cue; on completion the session's time step by step comes first, then history.
     private func scrollingOverview(compact: Bool, width: CGFloat) -> some View {
         GeometryReader { scroll in
-            let practiceHeight = max(compact ? 500 : 580, scroll.size.height - (compact ? 154 : 164))
+            let footerGap: CGFloat = compact ? 14 : 22
+            let sectionPadding: CGFloat = compact ? 24 : 32
+            // A point more than the screen holds: not even the edge of the border below shows at its foot.
+            let practiceHeight = max(compact ? 500 : 580,
+                                     scroll.size.height - footerGap - Self.footerHeight - sectionPadding + 1)
             let historyPadding: CGFloat = compact ? 20 : 28
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     VStack(spacing: 0) {
-                        VStack(spacing: compact ? 14 : 22) {
+                        VStack(spacing: footerGap) {
                             if model.engine.phase == .ready {
                                 HStack(spacing: compact ? 22 : 40) {
                                     OrbitView(model: model, artwork: artwork)
@@ -91,7 +95,7 @@ struct MeditationView: View {
                             }
                             practiceFooter
                         }
-                        .padding(.bottom, compact ? 24 : 32)
+                        .padding(.bottom, sectionPadding)
                         if model.engine.phase != .ready {
                             TimeSummaryPanel(model: model, width: min(width, TimeSummaryPanel.maximumWidth),
                                              compact: compact, part: .steps)
@@ -136,8 +140,10 @@ struct MeditationView: View {
             .help("Untick to open meditation in an ordinary window. The green window button or ⌃⌘F switches at any time.")
             .accessibilityIdentifier("open-in-full-screen")
         }
-        .frame(height: 25)
+        .frame(height: Self.footerHeight)
     }
+
+    private static let footerHeight: CGFloat = 25
 
     /// An optional shortcut to the history below; scrolling follows the same path.
     private var journeyCue: some View {

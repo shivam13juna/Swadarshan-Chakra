@@ -235,6 +235,12 @@ export class PracticeHistory {
     this.records.splice(position === -1 ? this.records.length : position, 0, record);
   }
 
+  /// Lets go of the practice under way, kept earlier, that going back a step has left with neither a
+  /// minute nor a whole cycle. It returns, under the same id, once it has either again.
+  remove(id) {
+    this.records = this.records.filter((kept) => kept.id !== id);
+  }
+
   /// Adds practices this device doesn't have yet. A practice it has already is kept as it is, unless
   /// the other copy is the longer one: a practice saved partway and finished later.
   merge(incoming) { return this.#merge(incoming, false); }

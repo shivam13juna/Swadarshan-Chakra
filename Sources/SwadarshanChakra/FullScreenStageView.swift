@@ -38,17 +38,21 @@ struct FullScreenStageView: View {
                         .frame(height: min(size.height * 0.40, 290))
                 }.allowsHitTesting(false).accessibilityHidden(true)
 
+                // Below the controls, the two halves: a click on the right moves on, on the left goes back.
+                StepZones(model: model, engine: engine, inset: padding)
+
+                // Only the buttons take clicks; anywhere else, a click falls through to the halves.
                 VStack(spacing: 0) {
                     topControls
                     Spacer(minLength: 16)
                     if size.width < 760 {
                         VStack(alignment: .leading, spacing: 20) {
-                            stageInformation(compact: true)
+                            stageInformation(compact: true).allowsHitTesting(false)
                             playbackControls
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         HStack(alignment: .bottom, spacing: 25) {
-                            stageInformation(compact: compact)
+                            stageInformation(compact: compact).allowsHitTesting(false)
                             Spacer(minLength: 0)
                             playbackControls
                         }
@@ -85,6 +89,7 @@ struct FullScreenStageView: View {
                 .accessibilityLabel("Step \(engine.stageIndex + 1) of 5\(engine.phase == .running ? "" : ", paused")")
             }
             .fixedSize(horizontal: true, vertical: false)
+            .allowsHitTesting(false)
             Spacer()
             Button(action: model.close) {
                 Image(systemName: "xmark").font(.system(size: 13, weight: .medium))
@@ -127,17 +132,16 @@ struct FullScreenStageView: View {
     private var playbackControls: some View {
         VStack(alignment: .trailing, spacing: 11) {
             if engine.phase == .running {
-                HStack(spacing: 9) {
-                    Button { model.pause() } label: { Label("Pause", systemImage: "pause") }
-                        .buttonStyle(ArtworkButtonStyle()).accessibilityIdentifier("pause-meditation")
-                    Button { model.nextStage() } label: { Label("Next step", systemImage: "arrow.right") }
-                        .buttonStyle(ArtworkButtonStyle()).accessibilityIdentifier("next-stage")
-                }
-                // Same order as the buttons above: Pause, then Next step.
+                // The right half of the screen is the way on, and the left half the way back.
+                Button { model.pause() } label: { Label("Pause", systemImage: "pause") }
+                    .buttonStyle(ArtworkButtonStyle()).accessibilityIdentifier("pause-meditation")
+                // In the order of the screen: back on the left, on to the right.
                 HStack(spacing: 17) {
+                    Shortcut(key: "⌘Z", action: "Previous step", color: .white.opacity(0.85))
                     Shortcut(key: "Esc", action: "Pause", color: .white.opacity(0.85))
                     Shortcut(key: "Space", action: "Next step", color: .white.opacity(0.85))
                 }
+                .allowsHitTesting(false)
             } else {
                 HStack(spacing: 9) {
                     Button(action: model.resume) { Label("Resume", systemImage: "play.fill") }
@@ -157,7 +161,9 @@ struct FullScreenStageView: View {
                     Shortcut(key: "⌘R", action: "Restart", color: .white.opacity(0.85))
                     Shortcut(key: "⌘E", action: "End", color: .white.opacity(0.85))
                 }
+                .allowsHitTesting(false)
                 Text(model.pauseReason).font(.system(size: 11)).foregroundColor(.white.opacity(0.85))
+                    .allowsHitTesting(false)
             }
         }
     }

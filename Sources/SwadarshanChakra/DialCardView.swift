@@ -4,7 +4,8 @@ import MeditationCore
 /// The short card just before each step: the cycle of ages, its hand turning clockwise from where the
 /// step just finished stands to where the next one does. Before a cycle's first step, after the cycle
 /// card, the hand simply stands at the top, where that step is. After three seconds the step starts by
-/// itself; Space starts it sooner, Esc pauses. Like the cycle card, it is not practice time.
+/// itself; Space or a click on the right half starts it sooner, ⌘Z or a click on the left half goes back
+/// to the step before, and Esc pauses. Like the cycle card, it is not practice time.
 struct DialCardView: View {
     @ObservedObject var model: SessionModel
     /// Drawn from this value rather than `model.engine`, like FullScreenStageView, so the card keeps
@@ -29,10 +30,13 @@ struct DialCardView: View {
                     .accessibilityLabel("Step \(engine.stageIndex + 1) of 5. On the cycle of ages, the hand \(from == to ? "points" : "turns") to \(YugaDial.places[engine.stageIndex]).")
                     .accessibilityIdentifier("dial-card")
 
+                // As on the steps: a click on the right half begins the step, on the left goes back.
+                StepZones(model: model, engine: engine, inset: padding)
+
                 // Same corner placement as the step screens, so the cycle box stays put as the card fades.
                 VStack(spacing: 0) {
                     HStack(alignment: .top) {
-                        CycleCounter(engine: engine).fixedSize()
+                        CycleCounter(engine: engine).fixedSize().allowsHitTesting(false)
                         Spacer()
                         Button(action: model.close) {
                             Image(systemName: "xmark").font(.system(size: 13, weight: .medium))

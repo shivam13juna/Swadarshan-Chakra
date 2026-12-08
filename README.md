@@ -85,7 +85,7 @@ Swadarshan Chakra lives in your **menu bar** as a small gold chakra, with the nu
 
 - **Time per step** gives every form the time you enter.<br>*1 minute per step → 5 minutes per cycle.*
 - **Total time** is the time you have for the whole practice, shared equally by every step.<br>*10 minutes for 3 cycles → 40 seconds per step.*
-- **Freestyle** has no countdown. Stay with each form as long as you like, and press <kbd>Space</kbd> for the next. <kbd>Esc</kbd> pauses practice-time tracking until you resume.
+- **Freestyle** has no countdown. Stay with each form as long as you like, and press <kbd>Space</kbd>, or click the right half of the screen, for the next. <kbd>Esc</kbd> pauses practice-time tracking until you resume.
 
 With a timer, **Show countdown bar** puts a thin bar along the bottom of each step to show how much of its time is left. Untick it if you'd rather not see it.
 
@@ -101,7 +101,9 @@ Each step fills your screen, as in [the five steps](#the-five-steps) above.
 
 - The current **cycle** and **step** are in the top-left corner. The form's name and the time remaining are at the bottom.
 - A thin white bar along the bottom edge shows how much of the step's time is left, unless you've turned it off. It is full as the step begins, empties as the time runs out, and holds still while paused.
-- When a step's time is up, the next one begins by itself, after [a short card](#3-before-each-step) showing where it stands in the cycle of ages. Ready sooner? Press <kbd>Space</kbd>. In freestyle there is no countdown and no bar: each step waits for your <kbd>Space</kbd>.
+- When a step's time is up, the next one begins by itself, after [a short card](#3-before-each-step) showing where it stands in the cycle of ages. Ready sooner? Press <kbd>Space</kbd>, or click anywhere on the right half of the screen. In freestyle there is no countdown and no bar: each step waits for your <kbd>Space</kbd> or click.
+- Moved on too soon? Press <kbd>⌘</kbd> <kbd>Z</kbd>, or click anywhere on the left half of the screen, to go back to the step before, even from the card that follows it. That step begins again at once with its full time, and only this new sitting counts: what it had before is let go, and so is any time on the step you left, which starts afresh when you reach it again. Going back from a cycle's first step returns to the last step of the cycle before, which is then no longer complete. The first step of a practice has nothing before it, and a finished practice stays finished.
+- Point at either half of the screen and a soft cue fades in at its edge, saying what a click there does: **‹ Previous step** or **Next step ›**. It fades again once the pointer rests for two seconds, so the picture stays clear. The cards before each step and each cycle work the same way. On the web, <kbd>Ctrl</kbd> <kbd>Z</kbd> goes back off Apple devices; on an iPad, tap either half.
 - <kbd>Esc</kbd> pauses, and <kbd>Esc</kbd> again carries on. In timed modes the countdown waits, but time paused with the step still counts as practice, so you can give it longer. In freestyle, paused time never counts. From the pause you can also restart or end the practice. The pause screen shows the keys for all three.
 - The **×** in the top-right corner (or <kbd>⌘</kbd> <kbd>W</kbd>) ends the practice and closes the window. The chakra in the menu bar opens the setup screen again.
 - If you switch to another app or your Mac goes to sleep, the practice pauses and waits for you. Nothing moves on while you're away.
@@ -120,13 +122,13 @@ Every step opens with a short card showing the cycle of ages, with a white hand 
 - Before step 4, **परम पवित्र ब्राह्मण**: on to the Confluence Age.
 - Before step 5, **फरिश्ता स्वरूप**: a little further, near the end of the Confluence Age but short of the top. The age is ending, but it isn't over yet.
 
-After three seconds the step begins on its own. Press <kbd>Space</kbd> to begin it right away. The card isn't counted as practice time, and every step still gets its full time.
+After three seconds the step begins on its own. Press <kbd>Space</kbd>, or click the right half, to begin it right away; <kbd>⌘</kbd> <kbd>Z</kbd> or the left half goes back to the step before. The card isn't counted as practice time, and every step still gets its full time.
 
 ### 4. A moment between cycles
 
 ![The card that opens the second cycle: the gold chakra above the words "Cycle 2"](docs/screenshots/cycle-card.jpg)
 
-Each cycle opens with a short card: the gold chakra turning in the same soft golden aura as the menu screen, above *Cycle 1*, *Cycle 2*, and so on. After three seconds it gives way to step 1's card, and then the first step begins. Neither card is counted as practice time, and every step still gets its full time. <kbd>Space</kbd> on either card begins the step at once.
+Each cycle opens with a short card: the gold chakra turning in the same soft golden aura as the menu screen, above *Cycle 1*, *Cycle 2*, and so on. After three seconds it gives way to step 1's card, and then the first step begins. Neither card is counted as practice time, and every step still gets its full time. <kbd>Space</kbd> or a click on the right half of either card begins the step at once; <kbd>⌘</kbd> <kbd>Z</kbd> or the left half goes back to the last step of the cycle before.
 
 ### 5. Finish
 
@@ -141,7 +143,7 @@ Below that, two tables sit side by side, so the whole summary fits on one screen
 
 The two tables are always the same height, so their rows and totals line up. Each shows up to six rows and scrolls within itself after that, keeping its column titles and last row in view. A busy day opens scrolled to your latest practice. In a narrow window or on a phone, **This session** comes first and **Today** below it.
 
-Just below the screen, **Step by step** breaks this session down further: a row per cycle with the time you gave each of the five steps, then **Average per step** and **Total this cycle**.
+The screen ends at its footer. Scroll down for **Step by step**, which breaks this session down further: a row per cycle with the time you gave each of the five steps, then **Average per step** and **Total this cycle**.
 
 Further down, [your practice history](#your-journey) already includes this session. Scroll down or choose **View history** to see it.
 
@@ -151,7 +153,7 @@ Press <kbd>Return</kbd> to practice again.
 
 ![Your practice history: four summary cards above a calendar and a list of recent sessions](docs/screenshots/journey.jpg)
 
-Every practice is kept once it has a minute of practice or a whole cycle, however it ends: finished, ended from the pause screen, or with the window closed. History follows the chakra and practice settings in one continuous scroll. A gold divider, a quieter background, and the **Your practice history** heading mark the transition. Scroll down, click **Today** or **Scroll to your history**, or press <kbd>⌘</kbd> <kbd>J</kbd> (<kbd>J</kbd> on the web). The practice controls scroll away with the opening section. History appears below the session summary after a practice ends too.
+Every practice is kept once it has a minute of practice or a whole cycle, however it ends: finished, ended from the pause screen, or with the window closed. If going back a step leaves a practice with neither, it leaves your history until it has one again. History follows the chakra and practice settings in one continuous scroll, beginning just below the opening screen, which ends at its footer. A gold divider, a quieter background, and the **Your practice history** heading mark the transition. Scroll down, click **Today** or **Scroll to your history**, or press <kbd>⌘</kbd> <kbd>J</kbd> (<kbd>J</kbd> on the web). The practice controls scroll away with the opening section. History appears below the session summary after a practice ends too.
 
 - **Summary:** time practiced today and in the last 7 and 30 days, with comparisons to the previous periods. **Average per cycle** divides total practice time by all completed cycles in practices begun in the last seven calendar days, including today; timed, freestyle, manually added, and sessions ended early all contribute. Its label reads **Per cycle · last 7 days**, with minutes and seconds shown, and it displays a dash when no cycles were completed in that period. Lifetime time, practices, and cycles appear beneath the section title.
 - **Calendar and sessions:** the calendar is beside a list of recent sessions, newest first. Select a day to filter the list, **All dates** to return, or **Show more sessions** to reach older entries. Expand a session to see its mode, completion status, device, and time spent in each form across all cycles, when that breakdown was saved. A day with no sessions says so.
@@ -181,7 +183,8 @@ You can also switch at any time, as in any Mac app: click the green window butto
 | Keys | Action |
 |---|---|
 | <kbd>Return</kbd> | Begin · Resume · Practice again |
-| <kbd>Space</kbd> | Next step, or start a step right away from its card |
+| <kbd>Space</kbd> | Next step, or start a step right away from its card (or click the right half of the screen) |
+| <kbd>⌘</kbd> <kbd>Z</kbd> | Back to the step before, during practice (or click the left half) |
 | <kbd>Esc</kbd> | Pause · Resume |
 | <kbd>⌘</kbd> <kbd>J</kbd> | Down to your journey |
 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> / <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> | Export / Import a backup |
@@ -192,7 +195,7 @@ You can also switch at any time, as in any Mac app: click the green window butto
 | <kbd>⌘</kbd> <kbd>W</kbd> | Close to the menu bar, ending any practice |
 | <kbd>⌘</kbd> <kbd>Q</kbd> | Quit (asks first if a practice is under way) |
 
-Holding <kbd>Space</kbd> down never skips more than one step.
+Holding <kbd>Space</kbd> or <kbd>⌘</kbd> <kbd>Z</kbd> down never moves more than one step.
 
 ## Privacy
 
@@ -241,7 +244,7 @@ Either workflow can also be run by hand from the Actions tab. Removing the Mac a
 
 | Path | Contents |
 |---|---|
-| `Sources/MeditationCore` | Settings, the five forms, and the session state machine: timing and freestyle, cycles, the cards before steps, pause, Space, and the time of each step |
+| `Sources/MeditationCore` | Settings, the five forms, and the session state machine: timing and freestyle, cycles, the cards before steps, pause, Space, going back a step, and the time of each step |
 | `Sources/SwadarshanChakra` | The macOS app: the menu bar item, the window and full screen, and the SwiftUI screens |
 | `Tests/MeditationCoreTests` | 59 deterministic checks that run without Xcode |
 | `web` | The web version, published to [swadarshan-chakra.web.app](https://swadarshan-chakra.web.app) |

@@ -2,7 +2,8 @@ import SwiftUI
 import MeditationCore
 
 /// The short card that opens every cycle: "Cycle 1", then "Cycle 2", and so on. After three
-/// seconds the cycle's first step starts by itself; Space starts it sooner, Esc pauses.
+/// seconds the cycle's first step starts by itself; Space or a click on the right half starts it
+/// sooner, ⌘Z or a click on the left half goes back into the last cycle, and Esc pauses.
 struct CycleIntroductionView: View {
     @ObservedObject var model: SessionModel
     let icon: NSImage
@@ -33,10 +34,13 @@ struct CycleIntroductionView: View {
                 .accessibilityLabel(model.cycleTitle)
                 .accessibilityIdentifier("cycle-introduction")
 
+                // As on the steps: a click on the right half begins the cycle, on the left goes back.
+                StepZones(model: model, engine: model.engine, inset: padding)
+
                 // Same corner placement as the step screens, so the cycle box stays put as the card fades.
                 VStack(spacing: 0) {
                     HStack(alignment: .top) {
-                        CycleCounter(engine: model.engine).fixedSize()
+                        CycleCounter(engine: model.engine).fixedSize().allowsHitTesting(false)
                         Spacer()
                         Button(action: model.close) {
                             Image(systemName: "xmark").font(.system(size: 13, weight: .medium))

@@ -470,6 +470,146 @@ check("freestyle pauses never count as practice", () => {
   equal(JSON.stringify(cards.stepSeconds), "[[5,0,0,0,0]]", "first step excludes opening pause");
 });
 
+const steps = (engine) => JSON.stringify(engine.stepSeconds);
+
+check("going back gives a step a fresh sitting", () => {
+  // 10 s on step 1, Space by mistake, ⌘Z on the next step's card, then a whole minute: the minute is kept.
+  const engine = new SessionEngine();
+  engine.begin(perStep(1, 1), 0);
+  equal(engine.hasPreviousStage, false, "nothing before the first step");
+  equal(engine.tick(6), true, "the cards end");
+  engine.tick(16);
+  equal(engine.nextStage(16), true, "Space by mistake");
+  equal(engine.isIntroducingStage, true, "on step 2's card");
+  equal(engine.hasPreviousStage, true, "step 1 is before it");
+  equal(engine.previousStage(17), true, "⌘Z");
+  equal(engine.isIntroducing, false, "straight back to the step, without a card");
+  equal(engine.stageIndex, 0, "step 1");
+  equal(engine.remainingSeconds, 60, "its full time");
+  equal(engine.progress, 0, "from the start");
+  equal(engine.activeSeconds, 0, "the 10 s are let go");
+  equal(steps(engine), "[[0,0,0,0,0]]", "step by step");
+  equal(engine.transitionCount, 2, "a transition of its own");
+  equal(engine.tick(77), true, "a whole minute");
+  equal(steps(engine), "[[60,0,0,0,0]]", "the minute is kept");
+  equal(engine.activeSeconds, 60, "in all");
+  equal(engine.isIntroducingStage, true, "then step 2's card");
+  // From within step 2, with a 10 s pause: both steps' time goes, and step 1 begins again.
+  equal(engine.tick(80), true, "step 2 begins");
+  engine.tick(90);
+  engine.pause(90);
+  engine.resume(100);
+  engine.tick(110);
+  equal(steps(engine), "[[60,30,0,0,0]]", "before going back");
+  equal(engine.previousStage(110), true, "back from within step 2");
+  equal(engine.stageIndex, 0, "step 1 again");
+  equal(steps(engine), "[[0,0,0,0,0]]", "both let go");
+  equal(engine.activeSeconds, 0, "in all");
+  equal(engine.remainingSeconds, 60, "full time again");
+  equal(engine.transitionCount, 4, "transitions");
+  engine.tick(125);
+  equal(engine.nextStage(125), true, "on to step 2's card");
+  equal(engine.nextStage(126), true, "step 2 begins at once");
+  engine.tick(131);
+  equal(steps(engine), "[[15,5,0,0,0]]", "each step counts only its last sitting");
+  equal(engine.activeSeconds, 20, "in all");
+  const free = stageEngine();
+  free.begin(Config.freestyle(1), 0);
+  free.nextStage(30);
+  free.tick(45);
+  equal(free.previousStage(45), true, "freestyle goes back too");
+  equal(free.activeSeconds, 0, "freestyle lets go");
+  free.tick(100);
+  equal(steps(free), "[[55,0,0,0,0]]", "freestyle step 1 afresh");
+});
+
+check("going back across a cycle undoes its completion", () => {
+  const engine = stageEngine();
+  engine.begin(perStep(2, 1), 0);
+  for (let time = 1; time <= 5; time += 1) engine.nextStage(time);
+  equal(engine.completedCycles, 1, "cycle 1 complete");
+  equal(steps(engine), "[[1,1,1,1,1],[0,0,0,0,0]]", "before going back");
+  engine.tick(8);
+  equal(engine.previousStage(8), true, "back from cycle 2's first step");
+  equal(engine.completedCycles, 0, "cycle 1 no longer complete");
+  equal(engine.currentCycle, 1, "in cycle 1");
+  equal(engine.stageIndex, 4, "on its last step");
+  equal(steps(engine), "[[1,1,1,1,0]]", "cycle 2's row goes, with step 5's time");
+  equal(engine.activeSeconds, 4, "in all");
+  equal(engine.remainingSeconds, 60, "full time");
+  engine.tick(20);
+  equal(engine.nextStage(20), true, "on again");
+  equal(engine.completedCycles, 1, "cycle 1 complete anew");
+  equal(steps(engine), "[[1,1,1,1,12],[0,0,0,0,0]]", "with step 5's new time");
+  equal(engine.activeSeconds, 16, "in all");
+  const cards = new SessionEngine();
+  cards.begin(perStep(2, 1), 0);
+  for (let time = 1; time <= 10; time += 1) cards.nextStage(time);
+  equal(cards.isIntroducingCycle, true, "the Cycle 2 card");
+  equal(cards.previousStage(10.5), true, "back from the Cycle 2 card");
+  equal(cards.isIntroducing, false, "without a card");
+  equal(cards.currentCycle, 1, "cycle 1");
+  equal(cards.stageIndex, 4, "its last step");
+  equal(steps(cards), "[[1,1,1,1,0]]", "step by step");
+  equal(cards.stepSeconds.flat().reduce((sum, seconds) => sum + seconds, 0), cards.activeSeconds, "steps add to total");
+});
+
+check("going back only where there is a step before", () => {
+  const engine = new SessionEngine();
+  equal(engine.previousStage(0), false, "on setup");
+  engine.begin(perStep(1, 1), 0);
+  equal(engine.previousStage(1), false, "on the Cycle 1 card");
+  engine.tick(3);
+  equal(engine.previousStage(4), false, "on step 1's card");
+  equal(engine.isIntroducingStage, true, "still on it");
+  engine.tick(6);
+  engine.tick(10);
+  equal(engine.previousStage(10), false, "during step 1");
+  equal(steps(engine), "[[4,0,0,0,0]]", "nothing let go");
+  equal(engine.transitionCount, 0, "no transition");
+  engine.nextStage(11);
+  equal(engine.previousStage(11.5, { isRepeat: true }), false, "held ⌘Z");
+  equal(engine.previousStage(12, { eventTime: 10.9 }), false, "pressed before this card");
+  engine.pause(12);
+  equal(engine.previousStage(13), false, "while paused");
+  equal(engine.stageIndex, 1, "still step 2");
+  engine.resume(20);
+  equal(engine.previousStage(21), true, "after resuming");
+  equal(engine.stageIndex, 0, "step 1");
+  for (let time = 22; time <= 30; time += 1) engine.nextStage(time);
+  equal(engine.phase, "complete", "finished");
+  equal(engine.previousStage(31), false, "a finished practice stays finished");
+  equal(engine.completedCycles, 1, "its cycle kept");
+  const asking = stageEngine();
+  asking.begin(perStep(1, 1), 0);
+  asking.nextStage(5);
+  asking.requestConfirmation("end", 6);
+  equal(asking.previousStage(7), false, "while a question is asked");
+  equal(asking.stageIndex, 1, "still step 2");
+});
+
+check("going back as a step ends, and after a gap", () => {
+  const engine = stageEngine();
+  engine.begin(perStep(1, 0, 10), 0);
+  engine.nextStage(5);
+  equal(engine.previousStage(15.5), true, "step 2's time ran out unseen");
+  equal(engine.stageIndex, 0, "back to step 1");
+  equal(engine.remainingSeconds, 10, "full time");
+  equal(engine.activeSeconds, 0, "let go");
+  equal(engine.transitionCount, 2, "transitions");
+  engine.tick(25.5);
+  equal(engine.stageIndex, 1, "step 1 ended by itself");
+  equal(engine.previousStage(25.625, { eventTime: 25.625 }), true, "not swallowed at the boundary");
+  equal(engine.stageIndex, 0, "the step that ended comes back");
+  equal(engine.remainingSeconds, 10, "with its full time");
+  engine.tick(26.5);
+  engine.nextStage(27);
+  equal(engine.previousStage(200, { maximumGap: 2.5 }), false, "a long gap");
+  equal(engine.phase, "paused", "pauses instead");
+  equal(engine.stageIndex, 1, "where it was");
+  equal(steps(engine), "[[1.375,0,0,0,0]]", "nothing let go");
+});
+
 check("freestyle keeps the time last entered", () => {
   const stored = new Map();
   const write = (key, value) => stored.set(key, value);

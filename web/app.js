@@ -122,18 +122,27 @@ function startPractice() {
 
 /// Each practice is saved as it goes, at every step, cycle, and pause, so little is lost if the page
 /// goes; and once more as it ends, however it ends. It is kept once it has a minute of practice, or a
-/// whole cycle. `force` saves the time so far even when nothing else has changed.
+/// whole cycle; going back a step can leave a practice kept earlier with neither, and it goes again
+/// until it has one. `force` saves the time so far even when nothing else has changed.
 function savePractice({ ending = false, force = false } = {}) {
   if (!practice) return;
   const current = practice;
   const finished = ending || engine.phase === "complete";
   const state = `${engine.transitionCount}/${engine.completedCycles}/${engine.phase === "running" ? 1 : 0}`;
+  const kept = savedState != null;
   if (finished) {
     practice = null;
     savedState = null;
     finishedPracticeId = current.id;
   }
-  if (!isWorthKeeping(engine) || (!finished && !force && state === savedState)) return;
+  if (!isWorthKeeping(engine)) {
+    if (kept) {
+      savedState = null;
+      storeHistory((latest) => latest.remove(current.id));
+    }
+    return;
+  }
+  if (!finished && !force && state === savedState) return;
   const record = recordFromEngine(current.id, current.start, engine, "web");
   if (!record) return;
   if (!finished) savedState = state;
@@ -218,6 +227,16 @@ function nextStage(eventTime = now(), isRepeat = false) {
   if (wasRunning && engine.phase === "paused") model.pauseReason = AWAY;
   update();
   if (transitioned) announceStage();
+}
+
+/// ⌘Z (Ctrl+Z off Apple devices), or a click on the left half of a step or its card: back to the step
+/// before, which begins again with its full time. What it and the step being left had practiced is let go.
+function previousStage(eventTime = now(), isRepeat = false) {
+  const wasRunning = engine.phase === "running";
+  const wentBack = engine.previousStage(now(), { eventTime, isRepeat, maximumGap: MAXIMUM_UNOBSERVED_GAP });
+  if (wasRunning && engine.phase === "paused") model.pauseReason = AWAY;
+  update();
+  if (wentBack) announceStage();
 }
 
 function pause(reason = PAUSED) {
@@ -482,6 +501,74 @@ function preloadArtwork() {
   }
 }
 
+// MARK: The halves of a practice screen (StepZones.swift)
+
+const STEP_SIDES = {
+  previous: { label: "Previous step", arrow: "M9.5 3.5 5 8l4.5 4.5" },
+  next: { label: "Next step", arrow: "M6.5 3.5 11 8l-4.5 4.5" },
+};
+/// How long a resting pointer keeps a half's cue.
+const CUE_MILLISECONDS = 2000;
+let cuedZone = null;
+let cueTimer = null;
+
+/// The half a moving pointer is in shows its cue, until the pointer rests or leaves.
+function cueZone(zone) {
+  window.clearTimeout(cueTimer);
+  if (cuedZone !== zone) {
+    cuedZone?.classList.remove("is-cued");
+    zone?.classList.add("is-cued");
+    cuedZone = zone;
+  }
+  if (zone) cueTimer = window.setTimeout(() => cueZone(null), CUE_MILLISECONDS);
+}
+
+/// Each practice screen's two halves, beneath its controls: a click on the right half moves on, as Space
+/// does, and on the left half it goes back a step, as ⌘Z does. Pointing at a half fades in its cue.
+const stepZones = [views.card, views.dial, views.stage].flatMap((view) => {
+  const zones = make("div", "step-zones");
+  const pair = Object.entries(STEP_SIDES).map(([side, { label, arrow }]) => {
+    const zone = make("button", `step-zone is-${side}`);
+    zone.type = "button";
+    zone.tabIndex = -1;
+    zone.dataset.action = side;
+    zone.setAttribute("aria-label", label);
+    const cue = make("span", "step-cue");
+    cue.setAttribute("aria-hidden", "true");
+    const disc = make("span", "step-cue-disc");
+    const icon = document.createElementNS(SVG, "svg");
+    icon.setAttribute("class", "icon");
+    icon.setAttribute("viewBox", "0 0 16 16");
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", arrow);
+    icon.append(path);
+    disc.append(icon);
+    cue.append(disc, make("span", "step-cue-label", label));
+    zone.append(cue);
+    // A click leaves the focus where it was, so Return never presses a half by surprise.
+    zone.addEventListener("mousedown", (event) => event.preventDefault());
+    zone.addEventListener("pointermove", (event) => {
+      if (event.pointerType !== "touch" && !zone.disabled) cueZone(zone);
+    });
+    zone.addEventListener("pointerleave", () => { if (cuedZone === zone) cueZone(null); });
+    return zone;
+  });
+  zones.append(...pair);
+  // Before the screen's own controls, which stay above it.
+  view.querySelector(":scope > .stage-overlay, :scope > .corner-bar").before(zones);
+  return pair;
+});
+
+/// The halves work only while the practice runs, and the left one only when there is a step before.
+function renderStepZones() {
+  const running = engine.phase === "running";
+  for (const zone of stepZones) {
+    const disabled = !running || (zone.dataset.action === "previous" && !engine.hasPreviousStage);
+    if (zone.disabled !== disabled) zone.disabled = disabled;
+    if (disabled && cuedZone === zone) cueZone(null);
+  }
+}
+
 // A scalloped seal, like the app's "checkmark.seal" symbol.
 byId("seal-outline").setAttribute("d", Array.from({ length: 121 }, (_, index) => {
   const angle = (index / 120) * 2 * Math.PI;
@@ -584,6 +671,7 @@ function render() {
   else if (target === "card") renderCard();
   else if (target === "dial") renderDialCard();
   else renderStage();
+  renderStepZones();
   renderConfirmation();
   showView(target);
 }
@@ -1483,6 +1571,7 @@ document.addEventListener("click", (event) => {
   switch (button.dataset.action) {
     case "pause": pause(); break;
     case "next": nextStage(); break;
+    case "previous": previousStage(); break;
     case "resume": resume(); break;
     case "restart": request("restart"); break;
     case "end": request("end"); break;
@@ -1546,6 +1635,12 @@ function eventTime(event) {
   return Number.isFinite(stamp) && stamp > 0 && Math.abs(current - stamp) < 60 ? stamp : current;
 }
 
+/// ⌘Z (Ctrl+Z off Apple devices), by the Z this keyboard types, or by the Z key's place where it types
+/// no Latin letters.
+const isUndoKey = (event) => (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+  && !event.altKey && !event.shiftKey
+  && (event.key.toLowerCase() === "z" || (event.code === "KeyZ" && !/^[\x20-\x7e]+$/.test(event.key)));
+
 /// Outside practice, Space activates focused controls, including history disclosures. During a
 /// paused practice it must not activate Resume or Restart as an unexpected side effect.
 const spaceBelongsTo = (target) => (engine.phase === "ready" || engine.phase === "complete")
@@ -1596,6 +1691,18 @@ document.addEventListener("keydown", (event) => {
     if (engine.phase === "ready") { event.preventDefault(); begin(); }
     else if (engine.phase === "paused") { event.preventDefault(); resume(); }
     else if (engine.phase === "complete") { event.preventDefault(); practiceAgain(); }
+    return;
+  }
+
+  // ⌘Z (Ctrl+Z off Apple devices) goes back a step during practice; held down, it goes back only once.
+  // On setup and completion it belongs to the focused field, and a finished practice stays finished.
+  if (isUndoKey(event)) {
+    if (engine.phase === "running") {
+      event.preventDefault();
+      previousStage(eventTime(event), event.repeat);
+    } else if (engine.phase === "paused" || engine.phase === "confirming") {
+      event.preventDefault();
+    }
     return;
   }
 
@@ -1669,6 +1776,7 @@ fullScreenCheckbox.checked = model.opensInFullScreen;
 countdownBarCheckbox.checked = model.showsCountdownBar;
 engine.setPresent(inFront(), now());
 byId("confirm-hint").textContent = `Esc to keep practicing · ${isMac ? "⌘Return" : "Ctrl+Enter"} to confirm`;
+byId("previous-key").textContent = isMac ? "⌘Z" : "Ctrl+Z";
 syncInputs();
 render();
 new ResizeObserver(() => layoutOrbit()).observe(orbit);

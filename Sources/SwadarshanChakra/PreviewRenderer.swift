@@ -23,7 +23,8 @@ enum PreviewRenderer {
                     ("compact-total-time", 1024, 640), ("total-time-too-short", 1024, 640),
                     ("freestyle", 1440, 900), ("compact-freestyle", 1024, 640), ("freestyle-running", 1440, 900),
                     ("freestyle-paused", 1024, 640), ("freestyle-complete", 1440, 900),
-                    ("no-countdown-bar", 1440, 900), ("between-steps", 1440, 900), ("turning-hand", 1440, 900),
+                    ("no-countdown-bar", 1440, 900), ("next-cue", 1440, 900), ("compact-previous-cue", 1024, 640),
+                    ("between-steps", 1440, 900), ("turning-hand", 1440, 900),
                     ("wide-between-steps", 2560, 1080), ("compact-between-steps", 1024, 640),
                     ("portrait-between-steps", 900, 1440), ("first-step-card", 1440, 900),
                     ("summary", 1440, 900), ("compact-summary", 1024, 640), ("busy-summary", 1440, 900),
@@ -37,9 +38,11 @@ enum PreviewRenderer {
                     .write(to: output.appendingPathComponent("sample-backup.json"))
                 for (name, width, height) in scenarios {
                     let model = makeModel(name)
+                    // A half's cue, as the pointer would show it.
+                    let cue: StepSide? = name.hasSuffix("next-cue") ? .next : name.hasSuffix("previous-cue") ? .previous : nil
                     let root = name == "manual-practice"
                         ? AnyView(ManualPracticeView(model: model, onSave: { _ in }).frame(width: width, height: height).background(Palette.panel))
-                        : AnyView(MeditationView(model: model, artwork: artwork))
+                        : AnyView(MeditationView(model: model, artwork: artwork).environment(\.shownStepCue, cue))
                     let host: NSView = name == "menu-bar" ? menuBar(artwork: artwork, width: width, height: height)
                                                           : NSHostingView(rootView: root)
                     let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: width, height: height),
@@ -269,7 +272,7 @@ enum PreviewRenderer {
             engine.begin(config, at: 0)
             if name != "first-form" { engine.nextStage(at: 24) }
             engine.tick(at: 37)
-            if name == "third-form" { engine.nextStage(at: 40) }
+            if name == "third-form" || name == "compact-previous-cue" { engine.nextStage(at: 40) }
             if name.contains("fourth-form") {
                 engine.nextStage(at: 40)
                 engine.nextStage(at: 43)

@@ -521,7 +521,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if model.engine.phase == .ready || model.engine.phase == .complete { return event }
             return nil
         }
+        // ⌘Z goes back a step during practice; held down, it goes back only once. On setup and completion
+        // it belongs to the focused control, and a finished practice stays finished.
+        if modifiers == .command && !event.modifierFlags.contains(.shift) && Self.isZ(event) {
+            switch model.engine.phase {
+            case .running:
+                model.previousStage(eventTime: event.timestamp, isRepeat: event.isARepeat)
+                return nil
+            case .paused, .confirming: return nil
+            case .ready, .complete: return event
+            }
+        }
         return event
+    }
+
+    /// The Z this keyboard types, or the Z key's place where it types no Latin letters.
+    private static func isZ(_ event: NSEvent) -> Bool {
+        let typed = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        return typed == "z" || (event.keyCode == 6 && !typed.allSatisfy(\.isASCII))
     }
 
     private func observeLifecycle() {
@@ -636,6 +653,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         try require(probe.history.records.count == 4, "A practice with neither a minute nor a whole cycle is not kept")
         try require(Set(onDisk().map(\.id)).count == 4 && PracticeStore.file(at: file).initial == probe.history,
                     "Each practice is on disk once, and reads back the same")
+
+        // Going back a step lets go of what both steps had practiced. A practice kept for its whole cycle
+        // has neither that nor a minute once it goes back into the cycle: it leaves the history, and
+        // returns under the same entry when the cycle is complete again.
+        let earlier = Set(probe.history.records.map(\.id))
+        practice(cycles: 2)
+        spinCycle()
+        let entry = probe.history.records.map(\.id).first { !earlier.contains($0) }
+        try require(entry != nil && probe.history.records.count == 5 && probe.engine.isIntroducingCycle,
+                    "A practice is kept as its first cycle completes")
+        probe.previousStage()
+        try require(probe.engine.completedCycles == 0 && probe.engine.stageIndex == 4 && !probe.engine.isIntroducing
+                    && probe.history.records.count == 4 && onDisk().count == 4,
+                    "Going back from the next cycle's card undoes that cycle, and the practice leaves the history")
+        probe.nextStage()
+        try require(probe.history.records.count == 5 && probe.history.records.contains { $0.id == entry }
+                    && onDisk().count == 5 && kept(1, of: 2) == 3,
+                    "Completing the cycle again keeps the practice once more, under the same entry")
+        probe.previousStage()
+        probe.close()
+        try require(probe.history.records.count == 4 && onDisk().count == 4 && Set(probe.history.records.map(\.id)) == earlier,
+                    "Closing after going back keeps nothing of a practice with neither a minute nor a whole cycle")
 
         try require(probe.insights.todayTotals.practices == 4 && probe.insights.todayTotals.cycles == 4,
                     "Setup's today counts every practice and cycle kept today")
@@ -958,6 +997,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 for _ in 0..<4 { key(49, " ", repeatKey: true) }
                 try await settle()
                 try require(model.engine.stageIndex == 1 && model.engine.isIntroducingStage, "Native key repeats are consumed")
+                key(6, "z", modifiers: .command)
+                for _ in 0..<3 { key(6, "z", repeatKey: true, modifiers: .command) }
+                try await settle()
+                try require(model.engine.stageIndex == 0 && !model.engine.isIntroducing && model.engine.remainingSeconds > 59,
+                            "⌘Z goes back once to the step before, with its full time and no card")
+                key(49, " ")
+                try await settle()
+                try require(model.engine.stageIndex == 1 && model.engine.isIntroducingStage, "Space moves on again")
                 let practicedBeforePause = model.engine.activeSeconds
                 key(53, "\u{1b}")
                 try await settle()
@@ -969,6 +1016,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try await settle()
                 try require(model.engine.phase == .paused && model.engine.stageIndex == 1,
                             "Space stays inactive while paused")
+                key(6, "z", modifiers: .command)
+                try await settle()
+                try require(model.engine.phase == .paused && model.engine.stageIndex == 1, "⌘Z stays inactive while paused")
                 key(53, "\u{1b}")
                 try await settle()
                 try require(model.engine.phase == .running && model.engine.stageIndex == 1,
@@ -1049,6 +1099,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 key(49, " ")
                 try await settle()
                 try require(model.engine.phase == .complete, "Space stays inactive after completion")
+                key(6, "z", modifiers: .command)
+                try await settle()
+                try require(model.engine.phase == .complete, "⌘Z leaves a finished practice finished")
                 model.practiceAgain()
                 try require(model.engine.phase == .ready, "Practice Again returns to setup")
                 hideMeditation()

@@ -420,18 +420,18 @@
           </div>
 
           <div class="stage-controls">
+            <!-- The right half of the screen is the way on, and the left half the way back (StepZones). -->
             <div id="running-controls" class="controls-group">
               <div class="button-row">
                 <button type="button" class="artwork-button" data-action="pause">
                   <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>Pause
                 </button>
-                <button type="button" class="artwork-button" data-action="next">
-                  <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg>Next step
-                </button>
               </div>
               <p class="hints">
+                <span class="shortcut light"><kbd id="previous-key">⌘Z</kbd><span>Previous step</span></span>
                 <span class="shortcut light"><kbd>Esc</kbd><span>Pause</span></span>
                 <span class="shortcut light"><kbd>Space</kbd><span>Next step</span></span>
+                <span class="touch-hint">Tap the right half for the next step, the left half to go back</span>
               </p>
             </div>
             <div id="paused-controls" class="controls-group" hidden>

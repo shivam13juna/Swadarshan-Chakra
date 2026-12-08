@@ -301,6 +301,12 @@ public struct PracticeHistory: Equatable, Sendable {
         insert(record)
     }
 
+    /// Lets go of the practice under way, kept earlier, that going back a step has left with neither a
+    /// minute nor a whole cycle. It returns, under the same id, once it has either again.
+    public mutating func remove(id: String) {
+        records.removeAll { $0.id == id }
+    }
+
     /// Adds practices this device doesn't have yet. A practice it has already is kept as it is, unless
     /// the other copy is the longer one: a practice saved partway and finished later.
     @discardableResult

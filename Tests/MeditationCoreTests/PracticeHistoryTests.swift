@@ -329,6 +329,23 @@ struct PracticeHistoryTests {
         for now in stride(from: 2.0, through: 10, by: 2) { quick.tick(at: now) }
         Check.equal(quick.phase, .complete)
         Check.isTrue(PracticeRecord.isWorthKeeping(quick))
+        // Going back lets go of a step's minute: the practice kept with it leaves the history, and
+        // returns under the same entry once it has a minute again.
+        var undone = SessionEngine(introductionDuration: 0)
+        undone.begin(try SessionConfiguration(cycles: 1, minutesPerStep: 1), at: 0)
+        undone.tick(at: 60)
+        Check.isTrue(PracticeRecord.isWorthKeeping(undone))
+        var kept = PracticeHistory([finished])
+        kept.upsert(PracticeRecord(id: "z", start: start, engine: undone, device: "mac")!)
+        undone.previousStage(at: 61)
+        Check.isFalse(PracticeRecord.isWorthKeeping(undone))
+        kept.remove(id: "z")
+        kept.remove(id: "not-here")
+        Check.equal(kept.records.map(\.id), ["x"])
+        undone.tick(at: 121)
+        kept.upsert(PracticeRecord(id: "z", start: start, engine: undone, device: "mac")!)
+        Check.equal(kept.records.map(\.id), ["x", "z"])
+        Check.equal(kept.records.last?.seconds, 60)
     }
 
     func testWordsAndNumbers() {

@@ -210,6 +210,8 @@ export class SessionEngine {
   }
   /// The card just before the step at stageIndex: the cycle of ages, its hand on that step's place.
   get isIntroducingStage() { return this.isIntroducing && !this.isIntroducingCycle; }
+  /// There is a step before this one to go back to: any step but the practice's first.
+  get hasPreviousStage() { return this.stageIndex > 0 || this.completedCycles > 0; }
   /// The share of this step's time already practiced, from 0 to 1. A freestyle step has no time to share.
   get progress() {
     if (!this.configuration.isTimed) return 0;
@@ -268,6 +270,39 @@ export class SessionEngine {
       return true;
     }
     this.#advance(now, false);
+    return true;
+  }
+
+  /// Goes back to the step before the one on view, or before the one whose card is showing, as if
+  /// Space had not been pressed there: that step begins again at once, with its full time and no card.
+  /// What it had practiced is let go, so it counts only this new sitting, and so is what the step being
+  /// left had, which will count when the practice moves on to it again. Before a cycle's first step it
+  /// goes back into the last cycle, which is then no longer complete. The practice's first step has
+  /// none before it, and a finished practice stays finished.
+  previousStage(now, { eventTime = now, isRepeat = false, maximumGap = null } = {}) {
+    if (this.phase !== "running" || isRepeat || !this.hasPreviousStage) return false;
+    // A queued key event or click belonging to a previous stage/session must not affect the new one.
+    if (eventTime < this.stageStartedAt) return false;
+    // A long unobserved gap is absence, as for Space: the practice pauses where it was.
+    if (maximumGap != null && now - this.lastSample > maximumGap) {
+      this.pauseAtLastSample(now);
+      return false;
+    }
+    // The step on view is the one being left, even if its time has just run out: no expiration is
+    // processed first, and nothing it practiced is kept.
+    this.#letGo(this.stageIndex);
+    if (this.stageIndex === 0) {
+      this.stepSeconds.pop();
+      this.completedCycles -= 1;
+      this.stageIndex = STAGES.length - 1;
+    } else {
+      this.stageIndex -= 1;
+    }
+    this.#letGo(this.stageIndex);
+    this.transitionCount += 1;
+    this.introductionRemaining = 0;
+    this.remainingSeconds = this.configuration.secondsPerStage;
+    this.#restartClock(now, false);
     return true;
   }
 
@@ -382,6 +417,14 @@ export class SessionEngine {
     this.activeSeconds += seconds;
     const row = this.stepSeconds[this.completedCycles];
     if (row) row[this.stageIndex] += seconds;
+  }
+
+  /// What a step of the cycle under way has practiced leaves the practice: its own time and the total.
+  #letGo(stage) {
+    const row = this.stepSeconds[this.completedCycles];
+    if (!row) return;
+    this.activeSeconds = Math.max(0, this.activeSeconds - row[stage]);
+    row[stage] = 0;
   }
 
   /// A cycle's first step opens with two cards, "Cycle N" and then the cycle of ages; every later

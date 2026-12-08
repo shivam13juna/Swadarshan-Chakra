@@ -53,6 +53,8 @@ public struct SessionEngine: Sendable {
     }
     /// The card just before the step at `stageIndex`: the cycle of ages, its hand on that step's place.
     public var isIntroducingStage: Bool { isIntroducing && !isIntroducingCycle }
+    /// There is a step before this one to go back to: any step but the practice's first.
+    public var hasPreviousStage: Bool { stageIndex > 0 || completedCycles > 0 }
     /// The share of this step's time already practiced, from 0 to 1. A freestyle step has no time to share.
     public var progress: Double {
         guard configuration.isTimed else { return 0 }
@@ -119,6 +121,45 @@ public struct SessionEngine: Sendable {
             return true
         }
         advance(at: now, automatic: false)
+        return true
+    }
+
+    /// Goes back to the step before the one on view, or before the one whose card is showing, as if
+    /// Space had not been pressed there: that step begins again at once, with its full time and no card.
+    /// What it had practiced is let go, so it counts only this new sitting, and so is what the step being
+    /// left had, which will count when the practice moves on to it again. Before a cycle's first step it
+    /// goes back into the last cycle, which is then no longer complete. The practice's first step has
+    /// none before it, and a finished practice stays finished.
+    @discardableResult
+    public mutating func previousStage(
+        at now: TimeInterval,
+        eventTime: TimeInterval? = nil,
+        isRepeat: Bool = false,
+        maximumGap: TimeInterval? = nil
+    ) -> Bool {
+        guard phase == .running, !isRepeat, hasPreviousStage else { return false }
+        // A queued key event or click belonging to a previous stage/session must not affect the new one.
+        guard (eventTime ?? now) >= stageStartedAt else { return false }
+        // A long unobserved gap is absence, as for Space: the practice pauses where it was.
+        if let maximumGap, now - lastSample > maximumGap {
+            pauseAtLastSample(at: now)
+            return false
+        }
+        // The step on view is the one being left, even if its time has just run out: no expiration is
+        // processed first, and nothing it practiced is kept.
+        letGo(of: stageIndex)
+        if stageIndex == 0 {
+            stepSeconds.removeLast()
+            completedCycles -= 1
+            stageIndex = Stage.all.count - 1
+        } else {
+            stageIndex -= 1
+        }
+        letGo(of: stageIndex)
+        transitionCount += 1
+        introductionRemaining = 0
+        remainingSeconds = configuration.secondsPerStage
+        restartClock(at: now, automatic: false)
         return true
     }
 
@@ -238,6 +279,13 @@ public struct SessionEngine: Sendable {
         activeSeconds += seconds
         guard stepSeconds.indices.contains(completedCycles) else { return }
         stepSeconds[completedCycles][stageIndex] += seconds
+    }
+
+    /// What a step of the cycle under way has practiced leaves the practice: its own time and the total.
+    private mutating func letGo(of stage: Int) {
+        guard stepSeconds.indices.contains(completedCycles) else { return }
+        activeSeconds = max(0, activeSeconds - stepSeconds[completedCycles][stage])
+        stepSeconds[completedCycles][stage] = 0
     }
 
     private static let noTime = [TimeInterval](repeating: 0, count: Stage.all.count)
