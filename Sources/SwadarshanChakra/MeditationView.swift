@@ -213,6 +213,7 @@ struct MeditationView: View {
                 Eyebrow(text: statusLabel, color: Palette.muted)
             }.padding(.trailing, compact ? 8 : 18)
             if model.engine.phase == .ready { todayButton }
+            if let account = model.accountController { AccountButton(account: account) }
             Button(action: model.close) {
                 Image(systemName: "xmark").font(.system(size: 12, weight: .light))
                     .frame(width: 14, height: 16)

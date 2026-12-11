@@ -1,0 +1,11 @@
+{
+  "enabled": false,
+  "firebase": {
+    "apiKey": "FIREBASE_WEB_API_KEY",
+    "authDomain": "swadarshan-chakra.web.app",
+    "projectId": "swadarshan-chakra",
+    "appId": "FIREBASE_WEB_APP_ID"
+  },
+  "desktopClientId": "DESKTOP_OAUTH_CLIENT_ID.apps.googleusercontent.com",
+  "desktopClientSecret": ""
+}

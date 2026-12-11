@@ -49,6 +49,8 @@ jobs:
         run: ./scripts/check.sh
 
       - name: Build and sign the release app
+        env:
+          GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
         run: ./scripts/build-app.sh
 
       - name: Verify the packaged app decodes its pictures

@@ -7,3 +7,10 @@ dist/
 .firebase/
 firebase-debug.log*
 pglite-debug.log
+node_modules/
+.web-build/
+config/auth.local.json
+config/google-desktop-client.json
+client_secret_*.json
+firestore-debug.log
+ui-debug.log

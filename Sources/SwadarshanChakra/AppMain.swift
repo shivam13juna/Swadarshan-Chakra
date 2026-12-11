@@ -125,6 +125,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             PreviewRenderer.render(artwork: artwork, directory: CommandLine.arguments[index + 1])
             return
         }
+        if CommandLine.arguments.contains("--verify-google-sign-in") || CommandLine.arguments.contains("--verify-google-restore") {
+            Task { @MainActor in
+                do {
+                    guard let config = AuthConfiguration.bundled else { throw AccountError.message("Configure Google sign-in first.") }
+                    let auth = GoogleBrowserAuth(config: config)
+                    if CommandLine.arguments.contains("--verify-google-sign-in") { try await auth.signIn() }
+                    else { try auth.restore() }
+                    guard let uid = auth.session?.uid else { throw AccountError.message("No account was restored.") }
+                    try await FirestoreHistory(auth: auth, uid: uid).provision()
+                    print("Google authentication and private Firestore account access passed. No practice history was uploaded.")
+                    NSApp.terminate(nil)
+                } catch { fputs("Google verification failed: \(error.localizedDescription)\n", stderr); exit(1) }
+            }
+            return
+        }
+        if CommandLine.arguments.contains("--verify-auth-emulator") {
+            Task { @MainActor in
+                do { try await verifyFirestoreIntegration(); NSApp.terminate(nil) }
+                catch { fputs("Firestore verification failed: \(error.localizedDescription)\n", stderr); exit(1) }
+            }
+            return
+        }
+        if CommandLine.arguments.contains("--verify-auth") {
+            Task { @MainActor in
+                do { try await verifyAccountIntegration(); NSApp.terminate(nil) }
+                catch { fputs("Auth verification failed: \(error.localizedDescription)\n", stderr); exit(1) }
+            }
+            return
+        }
         if CommandLine.arguments.contains("--verify-history") {
             Task { @MainActor in
                 do {
@@ -155,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // The smoke test keeps its practices in memory, away from the practitioner's own history.
         model = SessionModel(defaults: smokeTest ? UserDefaults(suiteName: "com.swadarshan.chakra.smoke")! : .standard,
                              store: smokeTest ? nil : .standard())
+        if !smokeTest { model.configureAccount() }
         // One meditation window; keep tab-bar items out of the View menu.
         NSWindow.allowsAutomaticWindowTabbing = false
         model.hideWindow = { [weak self] in self?.hideMeditation() }
@@ -467,6 +497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func windowDidBecomeKey(_ notification: Notification) {
         updatePresence()
+        model?.accountController?.syncNow()
         DispatchQueue.main.async { [weak self] in self?.enterFullScreenIfNeeded() }
     }
     func windowDidResignKey(_ notification: Notification) {
@@ -504,8 +535,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func routeKey(_ event: NSEvent) -> NSEvent? {
-        // The sheet owns Escape, Space and Return while adding a practice.
-        if model.addingPractice { return event }
+        // Sheets own Escape, Space and Return while entering practice or managing an account.
+        if model.addingPractice || model.accountController?.showing == true { return event }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         if event.keyCode == 53 && modifiers.isEmpty {
             if !event.isARepeat { model.escape() }

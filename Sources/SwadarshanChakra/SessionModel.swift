@@ -30,6 +30,7 @@ final class SessionModel: NSObject, ObservableObject {
     /// The screen showing it sets it back.
     @Published var journeyRequested = false
     @Published var addingPractice = false
+    @Published private(set) var accountController: AccountController?
     /// What the last export or import did, shown with the journey's backup buttons.
     @Published private(set) var backupMessage: String?
     /// The practice that ended last, as the history keeps it: completion marks it among today's.
@@ -45,7 +46,36 @@ final class SessionModel: NSObject, ObservableObject {
     /// How the minutes and seconds are entered: per step or in total. Freestyle leaves them as they
     /// are, so choosing a timer again brings the same time back.
     private var fieldTiming: TimingMode
-    private let store: PracticeStore
+    private var store: PracticeStore
+    private(set) var hasUnsavedHistory = false
+    private var historyRetry: Timer?
+    var canChangeAccount: Bool { (engine.phase == .ready || engine.phase == .complete) && !addingPractice && !hasUnsavedHistory }
+    func configureAccount() {
+        guard let config = AuthConfiguration.bundled else { return }
+        accountController = AccountController(model: self, guestStore: store, config: config)
+    }
+    func useHistoryStore(_ next: PracticeStore) {
+        guard canChangeAccount else { return }
+        store = next; history = next.current; finishedPracticeID = nil; refreshInsights()
+    }
+    func reloadAccountHistory() { guard !hasUnsavedHistory else { return }; history = store.current; refreshInsights() }
+    private func persistAutomaticHistory() {
+        guard store.acceptsWrites else {
+            hasUnsavedHistory = false; historyRetry?.invalidate(); historyRetry = nil
+            history = store.current
+            backupMessage = "This account was deleted. Sign out to keep new practices on this Mac."
+            return
+        }
+        hasUnsavedHistory = !store.save(history)
+        if hasUnsavedHistory {
+            backupMessage = "Practice could not be saved. Keep the app open and export a backup. Saving will retry."
+            if historyRetry == nil {
+                historyRetry = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+                    Task { @MainActor in self?.persistAutomaticHistory() }
+                }
+            }
+        } else { historyRetry?.invalidate(); historyRetry = nil }
+    }
     private let clock: () -> Date
     private let firstWeekday: Int
     /// The practice under way: its own id, and when it began on this Mac's clock.
@@ -139,7 +169,9 @@ final class SessionModel: NSObject, ObservableObject {
     }
 
     func begin() {
-        guard !addingPractice, let configuration else { return }
+        if hasUnsavedHistory { persistAutomaticHistory() }
+        guard !hasUnsavedHistory, !addingPractice, accountController?.busy != true,
+              accountController?.showing != true, let configuration else { return }
         // Freestyle saves the time fields too, for when a timer is chosen again.
         if !configuration.isTimed, let enteredTime { SessionPreferences.save(enteredTime, to: defaults) }
         SessionPreferences.save(configuration, to: defaults)
@@ -231,6 +263,7 @@ final class SessionModel: NSObject, ObservableObject {
     /// stays in the menu bar, which opens setup again. Only completed cycles and their time are kept.
     func close() {
         savePractice(ending: true)
+        guard !hasUnsavedHistory else { return }
         backupMessage = nil
         engine.reset()
         updateTimer()
@@ -334,8 +367,15 @@ final class SessionModel: NSObject, ObservableObject {
         let file = url.lastPathComponent
         do {
             let (incoming, skipped) = try PracticeHistory.read(Data(contentsOf: url))
-            let merge = history.mergeBackup(incoming.records)
-            if merge.added + merge.updated > 0 { store.save(history) }
+            var updated = history
+            let merge: PracticeHistory.Merge
+            if let account = store.account {
+                let additions = incoming.records.filter { account.documents[PracticeOperation.key($0.id)] == nil }
+                additions.forEach { updated.upsert($0) }
+                merge = .init(added: additions.count, unchanged: incoming.records.count - additions.count)
+            } else { merge = updated.mergeBackup(incoming.records) }
+            if merge.added + merge.updated > 0, !store.save(updated) { throw AddPracticeError.saveFailed }
+            history = updated
             refreshInsights()
             backupMessage = merge.summary(of: file, skipped: skipped)
         } catch let error as PracticeHistory.ReadError {
@@ -383,7 +423,7 @@ final class SessionModel: NSObject, ObservableObject {
             if kept {
                 savedState = nil
                 history.remove(id: practice.id)
-                store.save(history)
+                persistAutomaticHistory()
                 refreshInsights()
             }
             return
@@ -392,7 +432,7 @@ final class SessionModel: NSObject, ObservableObject {
               let record = PracticeRecord(id: practice.id, start: practice.start, engine: engine, device: "mac") else { return }
         if !ending { savedState = state }
         history.upsert(record)
-        store.save(history)
+        persistAutomaticHistory()
         refreshInsights()
     }
 
