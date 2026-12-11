@@ -32,8 +32,48 @@ if [ "$stamped" != "$built_against" ]; then
 fi
 OUTPUT_APP="$PROJECT_DIR/dist/Swadarshan Chakra.app"
 mkdir -p "$PROJECT_DIR/dist"
+
+# A running app may still be using the old executable after its bundle is moved. Retain that copy
+# until a later build finds it unused. Any lsof error is a reason to keep it, not permission to delete it.
+previous_app_is_unused() {
+    local executable="$1/Previous.app/Contents/MacOS/SwadarshanChakra"
+    local report status=0
+    [ -f "$executable" ] || return 1
+    report="$(lsof -nP "$executable" 2>&1)" || status=$?
+    [ "$status" -eq 1 ] && [ -z "$report" ]
+}
+
+remove_unused_staging() {
+    local folder="$1"
+    if [ -d "$folder/Previous.app" ] && ! previous_app_is_unused "$folder"; then
+        printf 'Keeping previous app while it may be in use: %s\n' "$folder/Previous.app"
+        return
+    fi
+    rm -rf "$folder"
+}
+
+# Only a completed installation has this marker; never touch another build still in progress or
+# the only recoverable copy from a failed installation.
+for old_staging in "$PROJECT_DIR/dist"/.app-build.*; do
+    if [ -d "$old_staging" ] && [ ! -L "$old_staging" ] && [ -f "$old_staging/.installed" ]; then
+        remove_unused_staging "$old_staging"
+    fi
+done
+
 # Sign a fresh bundle so an already-running app keeps its executable and session intact.
 STAGING_DIR="$(mktemp -d "$PROJECT_DIR/dist/.app-build.XXXXXX")"
+cleanup_current_build() {
+    local status=$?
+    if [ -d "$STAGING_DIR/Previous.app" ] && [ ! -f "$STAGING_DIR/.installed" ]; then
+        printf 'Build did not finish; previous app kept for recovery: %s\n' "$STAGING_DIR/Previous.app" >&2
+    else
+        remove_unused_staging "$STAGING_DIR"
+    fi
+    return "$status"
+}
+trap cleanup_current_build EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 APP_DIR="$STAGING_DIR/Swadarshan Chakra.app"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BINARY_DIR/SwadarshanChakra" "$APP_DIR/Contents/MacOS/SwadarshanChakra"
@@ -57,5 +97,6 @@ if ! mv "$APP_DIR" "$OUTPUT_APP"; then
     exit 1
 fi
 touch "$OUTPUT_APP"
+touch "$STAGING_DIR/.installed"
 printf '\nBuilt %s\n' "$OUTPUT_APP"
 if [ "$LAUNCH" = true ]; then open "$OUTPUT_APP"; fi

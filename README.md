@@ -219,7 +219,7 @@ Requires macOS 13 or later and Swift 5.9 or later. Apple's Command Line Tools ar
 ./scripts/check.sh
 ```
 
-`build-app.sh` makes a release build for this Mac's architecture, embeds the five pictures and the icon, and signs the app locally (ad hoc). Add `--debug` for a debug build.
+`build-app.sh` makes a release build for this Mac's architecture, embeds the five pictures and the icon, and signs the app locally (ad hoc). Add `--debug` for a debug build. Temporary `.app-build.*` folders are cleaned up automatically. A previous app still in use is kept until a later build can safely remove it; a failed installation preserves any copy needed for recovery.
 
 The app also has built-in checks:
 
@@ -243,6 +243,8 @@ APP="dist/Swadarshan Chakra.app/Contents/MacOS/SwadarshanChakra"
 Either workflow can also be run by hand from the Actions tab. Removing the Mac app's first-launch prompt would require Apple notarization with a Developer ID.
 
 **Project layout**
+
+The proposed Google sign-in and Mac/web history synchronization are scoped in [auth.md](auth.md).
 
 | Path | Contents |
 |---|---|
