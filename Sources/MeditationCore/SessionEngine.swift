@@ -17,6 +17,9 @@ public struct SessionEngine: Sendable {
     public private(set) var configuration: SessionConfiguration = .standard
     public private(set) var stageIndex = 0
     public private(set) var completedCycles = 0
+    /// A requested final cycle, independent of the original plan and its step durations. Going back
+    /// into an earlier cycle does not move this boundary. Nil means to finish the whole plan.
+    public private(set) var endingAfterCycle: Int?
     public private(set) var remainingSeconds: TimeInterval = 60
     public private(set) var introductionRemaining: TimeInterval = 0
     /// The time practiced: every running step, plus pauses spent with a timed practice (`isPresent`).
@@ -44,7 +47,7 @@ public struct SessionEngine: Sendable {
         self.introductionDuration = max(0, introductionDuration)
     }
     public var currentStage: Stage { Stage.all[stageIndex] }
-    public var currentCycle: Int { min(completedCycles + 1, configuration.cycles) }
+    public var currentCycle: Int { phase == .complete ? completedCycles : min(completedCycles + 1, configuration.cycles) }
     /// A card is showing, before the step at `stageIndex`.
     public var isIntroducing: Bool { phase == .running && introductionRemaining > 0 }
     /// The "Cycle N" card, the first of the two before a cycle's first step.
@@ -227,6 +230,19 @@ public struct SessionEngine: Sendable {
         phase = .running
     }
 
+    /// Finish this cycle's fifth step, then show completion without opening another cycle. From a
+    /// pause this resumes the same step with its time left; it never skips a step or changes its pace.
+    public mutating func endAfterCurrentCycle(at now: TimeInterval) {
+        guard phase == .running || phase == .paused, endingAfterCycle == nil else { return }
+        endingAfterCycle = currentCycle
+        if phase == .paused { resume(at: now) }
+    }
+
+    public mutating func cancelCycleEnd() {
+        guard phase == .running || phase == .paused else { return }
+        endingAfterCycle = nil
+    }
+
     public mutating func requestConfirmation(_ action: Confirmation, at now: TimeInterval) {
         guard phase == .running || phase == .paused else { return }
         let wasRunning = phase == .running
@@ -308,7 +324,7 @@ public struct SessionEngine: Sendable {
         transitionCount += 1
         if stageIndex == Stage.all.count - 1 {
             completedCycles += 1
-            if completedCycles == configuration.cycles {
+            if completedCycles == configuration.cycles || completedCycles == endingAfterCycle {
                 remainingSeconds = 0
                 phase = .complete
                 return

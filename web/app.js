@@ -120,10 +120,9 @@ function startPractice() {
   savedState = null;
 }
 
-/// Each practice is saved as it goes, at every step, cycle, and pause, so little is lost if the page
-/// goes; and once more as it ends, however it ends. It is kept once it has a minute of practice, or a
-/// whole cycle; going back a step can leave a practice kept earlier with neither, and it goes again
-/// until it has one. `force` saves the time so far even when nothing else has changed.
+/// Save only completed cycles, as the practice progresses and however it ends. Going back into a
+/// completed cycle removes it until it completes again; zero cycles leaves no entry. `force` writes
+/// even when nothing else has changed, for example as the page leaves.
 function savePractice({ ending = false, force = false } = {}) {
   if (!practice) return;
   const current = practice;
@@ -133,7 +132,7 @@ function savePractice({ ending = false, force = false } = {}) {
   if (finished) {
     practice = null;
     savedState = null;
-    finishedPracticeId = current.id;
+    finishedPracticeId = isWorthKeeping(engine) ? current.id : null;
   }
   if (!isWorthKeeping(engine)) {
     if (kept) {
@@ -259,6 +258,18 @@ function resume() {
   update();
 }
 
+function endAfterCurrentCycle() {
+  engine.endAfterCurrentCycle(now());
+  update();
+  if (engine.endingAfterCycle != null) announce(`Practice will end after cycle ${engine.endingAfterCycle}.`);
+}
+
+function cancelCycleEnd() {
+  engine.cancelCycleEnd();
+  update();
+  announce("Continuing all planned cycles.");
+}
+
 function request(action) {
   engine.requestConfirmation(action, now());
   update();
@@ -270,7 +281,7 @@ function cancelConfirmation() {
 }
 
 function confirm() {
-  // Restarting and ending both end this practice; what was practiced is kept.
+  // Restarting and ending keep only completed cycles and their time.
   if (engine.phase === "confirming") savePractice({ ending: true });
   if (engine.confirm(now()) === "restart") startPractice();
   update();
@@ -634,6 +645,7 @@ function render() {
   else if (target === "dial") renderDialCard();
   else renderStage();
   renderStepZones();
+  renderCycleEnd();
   renderConfirmation();
   showView(target);
 }
@@ -1401,15 +1413,26 @@ function renderStepMeter() {
   }
 }
 
+function renderCycleEnd() {
+  const cycle = engine.endingAfterCycle;
+  for (const control of document.querySelectorAll("[data-cycle-end]")) {
+    control.querySelector('[data-action="end-after-cycle"]').hidden = cycle != null;
+    control.querySelector(".cycle-end-pending").hidden = cycle == null;
+    setText(control.querySelector(".cycle-end-label"), cycle == null ? "" : `Ending after cycle ${cycle}`);
+  }
+}
+
 function renderConfirmation() {
   const confirming = engine.phase === "confirming";
   if (confirming) {
     const restart = engine.pendingConfirmation === "restart";
-    setText(confirmTitle, restart ? "Begin this practice again?" : "End this practice?");
-    setText(confirmMessage, restart
-      ? "Your current progress will be cleared. You’ll return to the first form of the first cycle."
-      : "Your current progress will be cleared. You can begin a new practice whenever you’re ready.");
-    setText(confirmButton, restart ? "Restart practice" : "End practice");
+    setText(confirmTitle, restart ? "Begin this practice again?" : "End this practice now?");
+    const kept = engine.completedCycles;
+    const result = kept === 0 ? "No complete cycles yet, so nothing will be saved."
+      : `Your ${HistoryText.count(kept, "completed cycle")} and ${kept === 1 ? "its" : "their"} practice time will be kept.`;
+    setText(confirmMessage, `The unfinished cycle and all its time will be discarded. ${result}`
+      + (restart ? " You’ll begin again at the first step." : ""));
+    setText(confirmButton, restart ? "Restart practice" : "End now");
   }
   if (confirming === confirmationShown) return;
   confirmationShown = confirming;
@@ -1537,6 +1560,8 @@ document.addEventListener("click", (event) => {
     case "resume": resume(); break;
     case "restart": request("restart"); break;
     case "end": request("end"); break;
+    case "end-after-cycle": endAfterCurrentCycle(); break;
+    case "cancel-cycle-end": cancelCycleEnd(); break;
     case "cancel-confirmation": cancelConfirmation(); break;
     case "confirm": confirm(); break;
     case "practice-again": practiceAgain(); break;
@@ -1718,7 +1743,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-// Leaving the page pauses the practice, and keeps what was practiced.
+// Leaving the page pauses the practice and keeps only its completed cycles.
 window.addEventListener("pagehide", () => {
   setPresent(false);
   savePractice({ force: true });

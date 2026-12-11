@@ -2,7 +2,7 @@
 // Swift checks (PracticeHistoryTests.swift) assert the same numbers and words on the same fixture.
 // Run: node Tests/web/history-checks.mjs
 import { readFileSync } from "node:fs";
-import { SessionConfiguration, SessionEngine, PER_STEP } from "../../web/engine.js";
+import { SessionConfiguration, SessionEngine, PER_STEP, TOTAL } from "../../web/engine.js";
 import {
   CivilDate, parsePracticeTime, practiceTimeAt, practiceTimeText, makeRecord, recordFromEngine, isWorthKeeping,
   PracticeHistory, HistoryReadError, PracticeInsights, HistoryText, importSummary, readErrorMessage,
@@ -304,27 +304,59 @@ check("practices from the engine", () => {
   equal(isWorthKeeping(short), false, "twenty seconds aren't kept");
   short.tick(40);
   short.tick(60);
-  equal([isWorthKeeping(short), recordFromEngine("y", start, short, "web").cycles], [true, 0], "a minute is");
+  equal([isWorthKeeping(short), recordFromEngine("y", start, short, "web")], [false, null], "even a minute needs a completed cycle");
   const quick = new SessionEngine(0);
   quick.begin(new SessionConfiguration(1, PER_STEP, 0, 2), 0);
   for (let now = 2; now <= 10; now += 2) quick.tick(now);
   equal([quick.phase, isWorthKeeping(quick)], ["complete", true], "so is a whole cycle");
-  // Going back lets go of a step's minute: the practice kept with it leaves the history, and returns
-  // under the same entry once it has a minute again.
+  // Going back into a completed cycle removes it until its fifth step completes again.
   const undone = new SessionEngine(0);
-  undone.begin(new SessionConfiguration(1, PER_STEP, 1, 0), 0);
-  undone.tick(60);
-  equal(isWorthKeeping(undone), true, "a minute of step 1");
+  undone.begin(new SessionConfiguration(2, PER_STEP, 1, 0), 0);
+  for (let now = 60; now <= 300; now += 60) undone.tick(now);
+  equal(isWorthKeeping(undone), true, "a complete cycle");
   const kept = new PracticeHistory([finished]);
   kept.upsert(recordFromEngine("z", start, undone, "web"));
-  undone.previousStage(61);
+  undone.previousStage(301);
   equal(isWorthKeeping(undone), false, "let go by going back");
   kept.remove("z");
   kept.remove("not-here");
   equal(kept.records.map((record) => record.id), ["x"], "it leaves the history");
-  undone.tick(121);
+  undone.tick(361);
   kept.upsert(recordFromEngine("z", start, undone, "web"));
-  equal([kept.records.map((record) => record.id), kept.records.at(-1).seconds], [["x", "z"], 60], "and returns once it has a minute");
+  equal([kept.records.map((record) => record.id), kept.records.at(-1).seconds], [["x", "z"], 300], "and returns once the cycle completes");
+});
+
+check("unfinished cycles never enter history or averages", () => {
+  const start = parsePracticeTime("2026-11-18T06:00:00+05:30");
+  for (const config of [new SessionConfiguration(3, PER_STEP, 1), new SessionConfiguration(3, TOTAL, 15), SessionConfiguration.freestyle(3)]) {
+    const engine = new SessionEngine(0);
+    engine.begin(config, 0);
+    for (let step = 1; step <= 5; step++) engine.nextStage(step * 30);
+    const completed = recordFromEngine("kept", start, engine, "web");
+    equal([completed.seconds, completed.steps], [150, [30, 30, 30, 30, 30]], "first cycle");
+    engine.nextStage(180);
+    engine.pause(200);
+    engine.resume(400);
+    engine.nextStage(410);
+    engine.requestConfirmation("end", 420);
+    const ended = recordFromEngine("kept", start, engine, "web");
+    equal(ended, completed, "all incomplete-cycle time discarded");
+    equal([ended.planned, ended.cycles], [3, 1], "original plan retained");
+    const insights = new PracticeInsights(new PracticeHistory([ended]), start.dayNumber, 0);
+    equal([insights.last7, insights.averageCycleSeconds], [150, 150], "no incomplete time in statistics");
+    engine.cancelConfirmation(500);
+    engine.endAfterCurrentCycle(501);
+    for (let step = 1; step <= 3; step++) engine.nextStage(501 + step);
+    equal(engine.phase, "complete", "finishes second cycle");
+    const finished = recordFromEngine("kept", start, engine, "web");
+    equal([finished.cycles, finished.seconds], [2, Math.round(engine.activeSeconds)], "kept once completed");
+    engine.begin(config, 1000);
+    engine.pause(1040);
+    engine.resume(1640);
+    engine.requestConfirmation("end", 1650);
+    equal(recordFromEngine("discarded", start, engine, "web"), null, "no completed cycles, no record");
+    equal(isWorthKeeping(engine), false);
+  }
 });
 
 check("words and numbers", () => {

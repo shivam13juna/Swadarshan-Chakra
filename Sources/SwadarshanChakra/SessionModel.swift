@@ -189,6 +189,18 @@ final class SessionModel: NSObject, ObservableObject {
         updateTimer()
     }
 
+    func endAfterCurrentCycle() {
+        engine.endAfterCurrentCycle(at: Self.now)
+        updateTimer()
+        if let cycle = engine.endingAfterCycle { announce("Practice will end after cycle \(cycle).") }
+    }
+
+    func cancelCycleEnd() {
+        engine.cancelCycleEnd()
+        updateTimer()
+        announce("Continuing all planned cycles.")
+    }
+
     func request(_ confirmation: SessionEngine.Confirmation) {
         engine.requestConfirmation(confirmation, at: Self.now)
         updateTimer()
@@ -200,7 +212,7 @@ final class SessionModel: NSObject, ObservableObject {
     }
 
     func confirm() {
-        // Restarting, ending, and quitting all end this practice; what was practiced is kept.
+        // Restarting, ending, and quitting keep only completed cycles and their time.
         if engine.phase == .confirming { savePractice(ending: true) }
         let action = engine.confirm(at: Self.now)
         if action == .restart { startPractice() }
@@ -216,7 +228,7 @@ final class SessionModel: NSObject, ObservableObject {
 
     /// Every way of closing the window: the × buttons, Close on the completion screen, the red window
     /// button, ⌘W, and Esc on setup or completion. Any practice ends at once, without asking, and the app
-    /// stays in the menu bar, which opens the setup screen again. What was practiced is kept.
+    /// stays in the menu bar, which opens setup again. Only completed cycles and their time are kept.
     func close() {
         savePractice(ending: true)
         backupMessage = nil
@@ -355,10 +367,8 @@ final class SessionModel: NSObject, ObservableObject {
         savedState = nil
     }
 
-    /// Each practice is saved as it goes, at every step, cycle, and pause, so little is lost if the Mac
-    /// stops; and once more as it ends, however it ends. It is kept once it has a minute of practice,
-    /// or a whole cycle; going back a step can leave a practice kept earlier with neither, and it goes
-    /// again until it has one.
+    /// Save only completed cycles, as the practice progresses and however it ends. Going back into
+    /// a completed cycle removes it from history until it completes again; zero cycles leaves no entry.
     private func savePractice(ending: Bool = false) {
         guard let practice else { return }
         let ending = ending || engine.phase == .complete
@@ -367,7 +377,7 @@ final class SessionModel: NSObject, ObservableObject {
         if ending {
             self.practice = nil
             savedState = nil
-            finishedPracticeID = practice.id
+            finishedPracticeID = PracticeRecord.isWorthKeeping(engine) ? practice.id : nil
         }
         guard PracticeRecord.isWorthKeeping(engine) else {
             if kept {

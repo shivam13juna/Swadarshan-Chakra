@@ -180,7 +180,7 @@ public struct PracticeInsights: Equatable, Sendable {
 
         // The 90th percentile of the last year's days with practice, and never under a minute.
         let year = days.filter { (today - 364...today).contains($0.key) }.map(\.value.seconds).sorted()
-        fullDay = year.isEmpty ? 0 : max(PracticeRecord.minimumSeconds, year[(9 * year.count + 9) / 10 - 1])
+        fullDay = year.isEmpty ? 0 : max(60, year[(9 * year.count + 9) / 10 - 1])
     }
 
     public func totals(on day: Int) -> Totals { days[day] ?? Totals() }

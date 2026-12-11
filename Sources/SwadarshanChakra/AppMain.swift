@@ -651,12 +651,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     "Restarting keeps the practice it ends, and begins another")
         probe.nextStage()
         probe.close()
-        try require(probe.history.records.count == 4, "A practice with neither a minute nor a whole cycle is not kept")
+        try require(probe.history.records.count == 4, "A practice with no completed cycles is not kept")
         try require(Set(onDisk().map(\.id)).count == 4 && PracticeStore.file(at: file).initial == probe.history,
                     "Each practice is on disk once, and reads back the same")
 
         // Going back a step lets go of what both steps had practiced. A practice kept for its whole cycle
-        // has neither that nor a minute once it goes back into the cycle: it leaves the history, and
+        // has no completed cycles once it goes back into the cycle: it leaves the history, and
         // returns under the same entry when the cycle is complete again.
         let earlier = Set(probe.history.records.map(\.id))
         practice(cycles: 2)
@@ -675,7 +675,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         probe.previousStage()
         probe.close()
         try require(probe.history.records.count == 4 && onDisk().count == 4 && Set(probe.history.records.map(\.id)) == earlier,
-                    "Closing after going back keeps nothing of a practice with neither a minute nor a whole cycle")
+                    "Closing after going back keeps nothing of a practice with no completed cycles")
 
         try require(probe.insights.todayTotals.practices == 4 && probe.insights.todayTotals.cycles == 4,
                     "Setup's today counts every practice and cycle kept today")
@@ -754,6 +754,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             try unwritable.addPractice(start: unwritable.currentDate, cycles: 1, seconds: 60)
         }
         try require(unwritable.history.isEmpty && onDisk().count == 7, "A failed save changes neither totals nor the existing history")
+
+        for mode in [TimingMode.perStep, .total, .freestyle] {
+            let endingFile = folder.appendingPathComponent("ending-\(mode.rawValue).json")
+            let ending = SessionModel(defaults: UserDefaults(suiteName: suiteName)!, automaticTicks: false,
+                                      store: .file(at: endingFile))
+            ending.cyclesText = "3"
+            ending.setTimingMode(mode)
+            ending.minutesText = "1"
+            ending.secondsText = "00"
+            ending.begin()
+            for _ in 0..<13 { ending.nextStage() }
+            ending.pause()
+            let step = ending.engine.stageIndex
+            let remaining = ending.engine.remainingSeconds
+            let plan = ending.engine.configuration
+            ending.endAfterCurrentCycle()
+            try require(ending.engine.phase == .running && ending.engine.stageIndex == step
+                        && ending.engine.remainingSeconds == remaining && ending.engine.endingAfterCycle == 2,
+                        "\(mode): scheduling an end from pause resumes the same step")
+            for _ in 0..<10 { ending.nextStage() }
+            let record = ending.history.records.first
+            try require(ending.engine.phase == .complete && ending.engine.completedCycles == 2
+                        && ending.engine.stepSeconds.count == 2 && ending.engine.configuration == plan,
+                        "\(mode): two of three cycles finish without opening the third")
+            try require(ending.history.records.count == 1 && record?.cycles == 2 && record?.planned == 3
+                        && ending.finishedPracticeID == record?.id
+                        && PracticeStore.file(at: endingFile).initial == ending.history,
+                        "\(mode): early completion is saved once and reloads with the original plan")
+            ending.practiceAgain()
+            ending.begin()
+            try require(ending.engine.endingAfterCycle == nil, "\(mode): a new practice clears the scheduled end")
+            ending.nextStage()
+            ending.request(.end)
+            ending.confirm()
+            try require(ending.history.records.count == 1 && ending.finishedPracticeID == nil,
+                        "\(mode): ending the first incomplete cycle adds no history entry")
+            ending.begin()
+            for _ in 0..<10 { ending.nextStage() }
+            let checkpoint = ending.history
+            for _ in 0..<3 { ending.nextStage() }
+            ending.request(.end)
+            ending.confirm()
+            try require(ending.history == checkpoint && PracticeStore.file(at: endingFile).initial == checkpoint,
+                        "\(mode): ending mid-cycle leaves only the completed-cycle checkpoint on disk")
+        }
         try Data("not json".utf8).write(to: file)
         let reopened = PracticeStore.file(at: file)
         let setAside = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?

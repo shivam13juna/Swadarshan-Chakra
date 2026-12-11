@@ -105,10 +105,12 @@ Each step fills your screen, as in [the five steps](#the-five-steps) above.
 - Moved on too soon? Press <kbd>⌘</kbd> <kbd>Z</kbd>, or click anywhere on the left half of the screen, to go back to the step before, even from the card that follows it. That step begins again at once with its full time, and only this new sitting counts: what it had before is let go, and so is any time on the step you left, which starts afresh when you reach it again. Going back from a cycle's first step returns to the last step of the cycle before, which is then no longer complete. The first step of a practice has nothing before it, and a finished practice stays finished.
 - Nothing marks the two halves, so the picture stays as it is. The cards before each step and each cycle work the same way. On the web, <kbd>Ctrl</kbd> <kbd>Z</kbd> goes back off Apple devices; on an iPad, tap either half.
 - <kbd>Esc</kbd> pauses, and <kbd>Esc</kbd> again carries on. In timed modes the countdown waits, but time paused with the step still counts as practice, so you can give it longer. In freestyle, paused time never counts. From the pause, <kbd>Space</kbd> or a click on the right half carries on and moves to the next step at once. You can also restart or end the practice there; the pause screen shows the keys for those.
+- Choose **End after this cycle** on a step, its opening card, or the pause screen to finish the current cycle and stop before another begins. For example, during cycle 2 of 3, it finishes cycle 2 and shows the completion summary. From a pause it resumes the same step with its remaining time. **Ending after cycle 2** stays visible, with **Cancel** to continue the original plan. Step durations stay the same in both timed modes; freestyle still waits for you to move through the five steps. Going back into an earlier cycle keeps the originally chosen ending cycle.
+- **End now**, on the pause screen, asks before stopping immediately. The unfinished cycle and **all** its practice time are discarded; completed cycles remain saved. If the first cycle is unfinished, nothing is saved. Restarting, closing, and quitting follow the same rule.
 - The **×** in the top-right corner (or <kbd>⌘</kbd> <kbd>W</kbd>) ends the practice and closes the window. The chakra in the menu bar opens the setup screen again.
 - If you switch to another app or your Mac goes to sleep, the practice pauses and waits for you. Nothing moves on while you're away.
 
-![The practice paused in the second cycle, with Resume, Restart, and End in the bottom-right corner](docs/screenshots/paused.jpg)
+![The practice paused in the second cycle, with End after this cycle, Resume, Restart, and End now in the bottom-right corner](docs/screenshots/paused.jpg)
 
 ### 3. Before each step
 
@@ -153,7 +155,7 @@ Press <kbd>Return</kbd> to practice again.
 
 ![Your practice history: four summary cards above a calendar and a list of recent sessions](docs/screenshots/journey.jpg)
 
-Every practice is kept once it has a minute of practice or a whole cycle, however it ends: finished, ended from the pause screen, or with the window closed. If going back a step leaves a practice with neither, it leaves your history until it has one again. History follows the chakra and practice settings in one continuous scroll, beginning just below the opening screen, which ends at its footer. A gold divider, a quieter background, and the **Your practice history** heading mark the transition. Scroll down, click **Today** or **Scroll to your history**, or press <kbd>⌘</kbd> <kbd>J</kbd> (<kbd>J</kbd> on the web). The practice controls scroll away with the opening section. History appears below the session summary after a practice ends too.
+Only completed cycles and their time are saved, including checkpoints during practice. An unfinished cycle contributes nothing to history, totals, or averages, even if it lasted more than a minute. Going back into a completed cycle removes that cycle and its time until it completes again; with no completed cycles, the entry disappears. Earlier history and imported backups remain readable as recorded. History follows the chakra and practice settings in one continuous scroll, beginning just below the opening screen, which ends at its footer. A gold divider, a quieter background, and the **Your practice history** heading mark the transition. Scroll down, click **Today** or **Scroll to your history**, or press <kbd>⌘</kbd> <kbd>J</kbd> (<kbd>J</kbd> on the web). The practice controls scroll away with the opening section. History appears below the session summary after a practice ends too.
 
 - **Summary:** time practiced today and in the last 7 and 30 days, with comparisons to the previous periods. **Average per cycle** divides total practice time by all completed cycles in practices begun in the last seven calendar days, including today; timed, freestyle, manually added, and sessions ended early all contribute. Its label reads **Per cycle · last 7 days**, with minutes and seconds shown, and it displays a dash when no cycles were completed in that period. Lifetime time, practices, and cycles appear beneath the section title.
 - **Calendar and sessions:** the calendar is beside a list of recent sessions, newest first. Select a day to filter the list, **All dates** to return, or **Show more sessions** to reach older entries. Expand a session to see its mode, completion status, device, and time spent in each form across all cycles, when that breakdown was saved. A day with no sessions says so.
@@ -188,7 +190,7 @@ You can also switch at any time, as in any Mac app: click the green window butto
 | <kbd>Esc</kbd> | Pause · Resume |
 | <kbd>⌘</kbd> <kbd>J</kbd> | Down to your journey |
 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> / <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> | Export / Import a backup |
-| <kbd>⌘</kbd> <kbd>R</kbd> / <kbd>⌘</kbd> <kbd>E</kbd> | Restart / End, while paused (asks first) |
+| <kbd>⌘</kbd> <kbd>R</kbd> / <kbd>⌘</kbd> <kbd>E</kbd> | Restart / End now, while paused (asks first) |
 | <kbd>⌘</kbd> <kbd>Return</kbd> | Confirm restart, end, or quit |
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>F</kbd> | Enter or leave full screen |
 | <kbd>⌘</kbd> <kbd>M</kbd> | Minimize, in a window |

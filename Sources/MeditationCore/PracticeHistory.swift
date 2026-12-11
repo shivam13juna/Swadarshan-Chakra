@@ -122,8 +122,6 @@ public struct PracticeTime: Equatable, Sendable {
 
 /// One practice, as kept in the history and written to backups.
 public struct PracticeRecord: Equatable, Sendable {
-    /// A practice is kept once it has a minute of practice, or a whole cycle.
-    public static let minimumSeconds = 60
     public static let maximumSeconds = 10_000_000
 
     public let id: String
@@ -177,18 +175,22 @@ public struct PracticeRecord: Equatable, Sendable {
         return Double(seconds) / Double(cycles * Stage.all.count)
     }
 
-    /// The practice under way or just ended, as the engine has counted it.
+    /// Only complete cycles belong in history. Checkpoints use the same rule as ending, so closing,
+    /// quitting, or a crash cannot leave a partial cycle's time in totals or backups.
     public init?(id: String, start: PracticeTime, engine: SessionEngine, device: String) {
+        guard Self.isWorthKeeping(engine) else { return nil }
+        let cycles = engine.stepSeconds.prefix(engine.completedCycles)
         let steps = (0..<Stage.all.count).map { step in
-            Int(engine.stepSeconds.reduce(0) { $0 + $1[step] }.rounded())
+            Int(cycles.reduce(0) { $0 + $1[step] }.rounded())
         }
-        self.init(id: id, start: start, seconds: Int(engine.activeSeconds.rounded()), cycles: engine.completedCycles,
+        let seconds = cycles.reduce(0) { $0 + $1.reduce(0, +) }
+        self.init(id: id, start: start, seconds: Int(seconds.rounded()), cycles: engine.completedCycles,
                   planned: engine.configuration.cycles, timing: engine.configuration.timing, steps: steps, device: device)
     }
 
-    /// Whether the practice so far is worth keeping: a minute of practice, or a whole cycle.
+    /// A practice is kept once it has a whole cycle, however long that took.
     public static func isWorthKeeping(_ engine: SessionEngine) -> Bool {
-        engine.activeSeconds >= Double(minimumSeconds) || engine.completedCycles >= 1
+        engine.completedCycles >= 1
     }
 
     /// One entry of a backup's "practices", as JSONSerialization reads it. Nil when any field is wrong.
@@ -301,8 +303,8 @@ public struct PracticeHistory: Equatable, Sendable {
         insert(record)
     }
 
-    /// Lets go of the practice under way, kept earlier, that going back a step has left with neither a
-    /// minute nor a whole cycle. It returns, under the same id, once it has either again.
+    /// Lets go of a practice that going back a step has left with no complete cycles. It returns
+    /// under the same id once a cycle completes again.
     public mutating func remove(id: String) {
         records.removeAll { $0.id == id }
     }

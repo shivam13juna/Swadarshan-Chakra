@@ -282,7 +282,7 @@
           <div id="journey-empty" class="journey-card journey-empty" hidden>
             <svg class="empty-icon" viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="8" width="30" height="27" rx="4"/><path d="M5 15.5h30M13 4.5v7M27 4.5v7"/><circle cx="28.5" cy="28.5" r="5.5"/><path d="M28.5 26v2.7l1.8 1.2"/></svg>
             <h3 class="empty-title">Your journey begins with your first practice.</h3>
-            <p class="empty-note">A minute of practice or a complete cycle is saved here. To bring practices from another device, choose Backups → Import backup.</p>
+            <p class="empty-note">Complete cycles and their practice time are saved here. To bring practices from another device, choose Backups → Import backup.</p>
           </div>
 
           <div id="journey-content" class="journey-content">
@@ -369,6 +369,10 @@
         <span class="cycle-mark" aria-hidden="true"><img id="cycle-chakra" class="cycle-chakra" src="images/chakra.webp" width="1254" height="1254" alt=""></span>
         <h2 id="cycle-card-title" class="cycle-card-title">Cycle 1</h2>
       </div>
+      <div class="cycle-end-control card-cycle-end" data-cycle-end>
+        <button type="button" class="artwork-button" data-action="end-after-cycle">End after this cycle</button>
+        <div class="cycle-end-pending" hidden><span class="cycle-end-label"></span><button type="button" class="artwork-button" data-action="cancel-cycle-end" aria-label="Cancel scheduled end">Cancel</button></div>
+      </div>
     </section>
 
     <!-- The card between two steps: the cycle of ages, its hand turning to the next step (DialCardView) -->
@@ -383,6 +387,10 @@
       <div id="yuga-dial" class="yuga-dial" role="img">
         <img class="yuga-dial-face" src="images/yuga-chakra.webp" width="1254" height="1254" alt="">
         <img id="yuga-dial-hand" class="yuga-dial-hand" src="images/hour-hand.webp" width="181" height="543" alt="">
+      </div>
+      <div class="cycle-end-control card-cycle-end" data-cycle-end>
+        <button type="button" class="artwork-button" data-action="end-after-cycle">End after this cycle</button>
+        <div class="cycle-end-pending" hidden><span class="cycle-end-label"></span><button type="button" class="artwork-button" data-action="cancel-cycle-end" aria-label="Cancel scheduled end">Cancel</button></div>
       </div>
     </section>
 
@@ -420,6 +428,10 @@
           </div>
 
           <div class="stage-controls">
+            <div class="cycle-end-control" data-cycle-end>
+              <button type="button" class="artwork-button" data-action="end-after-cycle">End after this cycle</button>
+              <div class="cycle-end-pending" hidden><span class="cycle-end-label"></span><button type="button" class="artwork-button" data-action="cancel-cycle-end" aria-label="Cancel scheduled end">Cancel</button></div>
+            </div>
             <!-- The right half of the screen is the way on, and the left half the way back (StepZones). -->
             <div id="running-controls" class="controls-group">
               <div class="button-row">
@@ -440,12 +452,12 @@
                   <svg class="icon icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.6v10.8L13.2 8z"/></svg>Resume
                 </button>
                 <button type="button" class="artwork-button" data-action="restart" title="Restart practice (R)">Restart</button>
-                <button type="button" class="artwork-button" data-action="end" title="End practice (E)">End</button>
+                <button type="button" class="artwork-button" data-action="end" title="End now and discard the unfinished cycle (E)">End now</button>
               </div>
               <p class="hints">
                 <span class="shortcut light"><kbd>Esc</kbd><span>Resume</span></span>
                 <span class="shortcut light"><kbd>R</kbd><span>Restart</span></span>
-                <span class="shortcut light"><kbd>E</kbd><span>End</span></span>
+                <span class="shortcut light"><kbd>E</kbd><span>End now</span></span>
               </p>
               <p id="pause-reason" class="pause-reason"></p>
             </div>

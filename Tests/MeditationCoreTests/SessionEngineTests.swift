@@ -13,6 +13,120 @@ final class SessionEngineTests {
     /// Step timing in isolation, without the title card that opens each cycle.
     private func stageEngine() -> SessionEngine { SessionEngine(introductionDuration: 0) }
 
+    func testEndingAfterCurrentCycleKeepsTheOriginalPace() throws {
+        for config in [configuration(3, 0, 10), total(3, 2, 30), total(3, 0, 17)] {
+            var engine = stageEngine()
+            engine.begin(config, at: 0)
+            let step = config.secondsPerStage
+            for index in 1...5 { engine.tick(at: Double(index) * step + 0.000001 * Double(index)) }
+            let requested = 5.5 * step
+            engine.tick(at: requested)
+            let remaining = engine.remainingSeconds
+            engine.endAfterCurrentCycle(at: requested)
+            Check.equal(engine.endingAfterCycle, 2)
+            Check.equal(engine.configuration, config)
+            Check.equal(engine.remainingSeconds, remaining)
+            for index in 6...10 { engine.tick(at: Double(index) * step + 0.000001 * Double(index)) }
+            Check.equal(engine.phase, .complete)
+            Check.equal(engine.completedCycles, 2)
+            Check.equal(engine.currentCycle, 2)
+            Check.equal(engine.stageIndex, 4)
+            Check.equal(engine.stepSeconds.count, 2)
+            Check.equal(engine.introductionRemaining, 0)
+            Check.equal(engine.activeSeconds, 10 * step, accuracy: 0.0001)
+            Check.isFalse(engine.nextStage(at: 1000))
+            Check.isFalse(engine.tick(at: 1001))
+        }
+    }
+
+    func testEndingAfterCycleResumesTheSameStepAndCountsPausesByMode() throws {
+        for config in [configuration(3), try SessionConfiguration(freestyleCycles: 3)] {
+            var engine = stageEngine()
+            engine.begin(config, at: 0)
+            for second in 1...3 { engine.nextStage(at: Double(second)) }
+            engine.pause(at: 3.5)
+            let remaining = engine.remainingSeconds
+            engine.endAfterCurrentCycle(at: 20)
+            Check.equal(engine.phase, .running)
+            Check.equal(engine.stageIndex, 3)
+            Check.equal(engine.remainingSeconds, remaining)
+            Check.equal(engine.activeSeconds, config.isTimed ? 20 : 3.5)
+            engine.nextStage(at: 21)
+            Check.equal(engine.phase, .running)
+            engine.nextStage(at: 22)
+            Check.equal(engine.phase, .complete)
+            Check.equal(engine.completedCycles, 1)
+            Check.equal(engine.activeSeconds, config.isTimed ? 22 : 5.5)
+        }
+    }
+
+    func testScheduledEndSurvivesCardsGoingBackAndConfirmation() throws {
+        var engine = SessionEngine()
+        engine.begin(try SessionConfiguration(freestyleCycles: 3), at: 0)
+        engine.endAfterCurrentCycle(at: 1)
+        Check.equal(engine.introductionRemaining, 6)
+        engine.tick(at: 6)
+        Check.equal(engine.activeSeconds, 0)
+        engine.requestConfirmation(.end, at: 7)
+        engine.cancelConfirmation(at: 17)
+        Check.equal(engine.endingAfterCycle, 1)
+        Check.equal(engine.phase, .running)
+        engine.cancelCycleEnd()
+        Check.isNil(engine.endingAfterCycle)
+        for second in 18...26 { engine.nextStage(at: Double(second)) }
+        Check.equal(engine.completedCycles, 1)
+        Check.isTrue(engine.isIntroducingCycle)
+        engine.endAfterCurrentCycle(at: 27)
+        engine.previousStage(at: 28)
+        Check.equal(engine.completedCycles, 0)
+        Check.equal(engine.endingAfterCycle, 2)
+        engine.nextStage(at: 29)
+        Check.equal(engine.phase, .running)
+        Check.equal(engine.completedCycles, 1)
+        for second in 30...39 { engine.nextStage(at: Double(second)) }
+        Check.equal(engine.phase, .complete)
+        Check.equal(engine.completedCycles, 2)
+        Check.equal(engine.stepSeconds.count, 2)
+    }
+
+    func testScheduledEndCancellationResetAndBoundaryGuards() {
+        var engine = stageEngine()
+        engine.endAfterCurrentCycle(at: 0)
+        Check.isNil(engine.endingAfterCycle)
+        engine.begin(configuration(3, 0, 1), at: 0)
+        for second in 1...4 { engine.tick(at: Double(second)) }
+        engine.pause(at: 5)
+        engine.endAfterCurrentCycle(at: 8)
+        Check.equal(engine.stageIndex, 4)
+        Check.equal(engine.remainingSeconds, 0)
+        engine.nextStage(at: 8)
+        Check.equal(engine.phase, .complete)
+        Check.equal(engine.completedCycles, 1)
+        engine.cancelCycleEnd()
+        engine.endAfterCurrentCycle(at: 9)
+        Check.equal(engine.endingAfterCycle, 1)
+        engine.reset()
+        Check.isNil(engine.endingAfterCycle)
+        engine.begin(configuration(3), at: 10)
+        engine.endAfterCurrentCycle(at: 11)
+        engine.pause(at: 12)
+        engine.cancelCycleEnd()
+        Check.equal(engine.phase, .paused)
+        Check.isNil(engine.endingAfterCycle)
+        engine.resume(at: 13)
+        for second in 14...18 { engine.nextStage(at: Double(second)) }
+        Check.equal(engine.completedCycles, 1)
+        Check.equal(engine.phase, .running)
+        engine.endAfterCurrentCycle(at: 19)
+        engine.requestConfirmation(.restart, at: 20)
+        engine.confirm(at: 21)
+        Check.isNil(engine.endingAfterCycle)
+        engine.endAfterCurrentCycle(at: 22)
+        engine.tick(at: 100, maximumGap: 2.5)
+        Check.equal(engine.phase, .paused)
+        Check.equal(engine.endingAfterCycle, 1)
+    }
+
     func testPerStepDurationsAndAutomaticTotals() throws {
         for (cycles, minutes, seconds, stage, planned) in [
             (1, 1, 0, 60, 300), (3, 1, 0, 60, 900), (3, 2, 0, 120, 1800),

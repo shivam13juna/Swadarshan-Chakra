@@ -131,6 +131,7 @@ struct FullScreenStageView: View {
 
     private var playbackControls: some View {
         VStack(alignment: .trailing, spacing: 11) {
+            CycleEndControl(model: model, engine: engine)
             if engine.phase == .running {
                 // The right half of the screen is the way on, and the left half the way back.
                 Button { model.pause() } label: { Label("Pause", systemImage: "pause") }
@@ -151,20 +152,49 @@ struct FullScreenStageView: View {
                     Button("Restart") { model.request(.restart) }
                         .buttonStyle(ArtworkButtonStyle()).keyboardShortcut("r", modifiers: .command)
                         .help("Restart practice (⌘R)")
-                    Button("End") { model.request(.end) }
+                    Button("End now") { model.request(.end) }
                         .buttonStyle(ArtworkButtonStyle()).keyboardShortcut("e", modifiers: .command)
-                        .help("End practice (⌘E)")
+                        .help("End now and discard the unfinished cycle (⌘E)")
+                        .accessibilityIdentifier("end-now")
                 }
                 // Same order as the buttons above. Esc resumes as well as Return, as it paused.
                 HStack(spacing: 17) {
                     Shortcut(key: "Esc", action: "Resume", color: .white.opacity(0.85))
                     Shortcut(key: "⌘R", action: "Restart", color: .white.opacity(0.85))
-                    Shortcut(key: "⌘E", action: "End", color: .white.opacity(0.85))
+                    Shortcut(key: "⌘E", action: "End now", color: .white.opacity(0.85))
                 }
                 .allowsHitTesting(false)
                 Text(model.pauseReason).font(.system(size: 11)).foregroundColor(.white.opacity(0.85))
                     .allowsHitTesting(false)
             }
+        }
+    }
+}
+
+/// The same control on steps and their cards, so a scheduled end stays visible and can be undone.
+struct CycleEndControl: View {
+    @ObservedObject var model: SessionModel
+    let engine: SessionEngine
+
+    var body: some View {
+        if let cycle = engine.endingAfterCycle {
+            HStack(spacing: 10) {
+                Text("Ending after cycle \(cycle)")
+                    .font(.system(size: 12, weight: .medium)).foregroundColor(.white)
+                    .allowsHitTesting(false)
+                Button("Cancel", action: model.cancelCycleEnd)
+                    .buttonStyle(ArtworkButtonStyle())
+                    .help("Continue all planned cycles")
+                    .accessibilityLabel("Cancel scheduled end")
+                    .accessibilityIdentifier("cancel-cycle-end")
+            }
+        } else {
+            Button("End after this cycle", action: model.endAfterCurrentCycle)
+                .buttonStyle(ArtworkButtonStyle())
+                .help(engine.phase == .paused
+                      ? "Resume this step and finish the current cycle, then end the practice"
+                      : "Finish the current cycle, then end the practice")
+                .accessibilityIdentifier("end-after-cycle")
         }
     }
 }

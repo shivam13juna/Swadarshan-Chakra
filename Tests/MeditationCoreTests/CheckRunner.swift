@@ -53,6 +53,10 @@ enum CoreCheckRunner {
             ("Per-step durations and automatic totals", suite.testPerStepDurationsAndAutomaticTotals),
             ("Input validation", suite.testValidationRejectsOutOfRangeAndNonWholeInputs),
             ("Automatic cycles and completion", suite.testAllAutomaticSessionsFinishAtPlannedActiveTime),
+            ("End after this cycle keeps the original pace", suite.testEndingAfterCurrentCycleKeepsTheOriginalPace),
+            ("End after this cycle resumes the same step", suite.testEndingAfterCycleResumesTheSameStepAndCountsPausesByMode),
+            ("Scheduled end through cards, going back and confirmation", suite.testScheduledEndSurvivesCardsGoingBackAndConfirmation),
+            ("Scheduled end cancellation, reset and boundaries", suite.testScheduledEndCancellationResetAndBoundaryGuards),
             ("Space discards only current time", suite.testSpaceDiscardsOnlyCurrentStageRemainder),
             ("Step progress", suite.testProgressIsTheShareOfTheStepPracticed),
             ("Stage 5 and manual completion", suite.testStageFiveCountsCycleAndFinalManualAdvanceCompletes),
@@ -113,6 +117,7 @@ enum CoreCheckRunner {
             ("History: writing and reading a backup", history.testWritingAndReadingABackup),
             ("History: files that aren't backups", history.testFilesThatArentBackups),
             ("History: practices from the engine", history.testPracticesFromTheEngine),
+            ("History: unfinished cycles never enter totals", history.testUnfinishedCyclesNeverEnterHistory),
             ("History: words and numbers", history.testWordsAndNumbers)
         ]
         for (name, test) in cases {

@@ -47,6 +47,10 @@ struct DialCardView: View {
                         .accessibilityLabel("End practice and close")
                     }
                     Spacer()
+                    HStack {
+                        Spacer()
+                        CycleEndControl(model: model, engine: engine)
+                    }
                 }
                 .padding(.horizontal, padding)
                 .padding(.top, max(padding, topInset + 12))

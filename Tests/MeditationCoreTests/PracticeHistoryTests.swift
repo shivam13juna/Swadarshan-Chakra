@@ -322,30 +322,69 @@ struct PracticeHistoryTests {
         Check.isFalse(PracticeRecord.isWorthKeeping(short))
         short.tick(at: 40)
         short.tick(at: 60)
-        Check.isTrue(PracticeRecord.isWorthKeeping(short))
-        Check.equal(PracticeRecord(id: "y", start: start, engine: short, device: "mac")?.cycles, 0)
+        Check.isFalse(PracticeRecord.isWorthKeeping(short))
+        Check.isNil(PracticeRecord(id: "y", start: start, engine: short, device: "mac"))
         var quick = SessionEngine(introductionDuration: 0)
         quick.begin(try SessionConfiguration(cycles: 1, minutesPerStep: 0, secondsPerStep: 2), at: 0)
         for now in stride(from: 2.0, through: 10, by: 2) { quick.tick(at: now) }
         Check.equal(quick.phase, .complete)
         Check.isTrue(PracticeRecord.isWorthKeeping(quick))
-        // Going back lets go of a step's minute: the practice kept with it leaves the history, and
-        // returns under the same entry once it has a minute again.
+        // Going back into a completed cycle removes it until its fifth step completes again.
         var undone = SessionEngine(introductionDuration: 0)
-        undone.begin(try SessionConfiguration(cycles: 1, minutesPerStep: 1), at: 0)
-        undone.tick(at: 60)
+        undone.begin(try SessionConfiguration(cycles: 2, minutesPerStep: 1), at: 0)
+        for now in stride(from: 60.0, through: 300, by: 60) { undone.tick(at: now) }
         Check.isTrue(PracticeRecord.isWorthKeeping(undone))
         var kept = PracticeHistory([finished])
         kept.upsert(PracticeRecord(id: "z", start: start, engine: undone, device: "mac")!)
-        undone.previousStage(at: 61)
+        undone.previousStage(at: 301)
         Check.isFalse(PracticeRecord.isWorthKeeping(undone))
         kept.remove(id: "z")
         kept.remove(id: "not-here")
         Check.equal(kept.records.map(\.id), ["x"])
-        undone.tick(at: 121)
+        undone.tick(at: 361)
         kept.upsert(PracticeRecord(id: "z", start: start, engine: undone, device: "mac")!)
         Check.equal(kept.records.map(\.id), ["x", "z"])
-        Check.equal(kept.records.last?.seconds, 60)
+        Check.equal(kept.records.last?.seconds, 300)
+    }
+
+    func testUnfinishedCyclesNeverEnterHistory() throws {
+        let start = time("2026-11-18T06:00:00+05:30")
+        for config in [try SessionConfiguration(cycles: 3, minutesPerStep: 1),
+                       try SessionConfiguration(cycles: 3, totalMinutes: 15),
+                       try SessionConfiguration(freestyleCycles: 3)] {
+            var engine = SessionEngine(introductionDuration: 0)
+            engine.begin(config, at: 0)
+            for step in 1...5 { engine.nextStage(at: Double(step) * 30) }
+            let completed = PracticeRecord(id: "kept", start: start, engine: engine, device: "mac")!
+            Check.equal(completed.seconds, 150)
+            Check.equal(completed.steps, [30, 30, 30, 30, 30])
+            engine.nextStage(at: 180)
+            engine.pause(at: 200)
+            engine.resume(at: 400)
+            engine.nextStage(at: 410)
+            engine.requestConfirmation(.end, at: 420)
+            let ended = PracticeRecord(id: "kept", start: start, engine: engine, device: "mac")!
+            Check.equal(ended, completed)
+            Check.equal(ended.planned, 3)
+            Check.equal(ended.cycles, 1)
+            let insights = PracticeInsights(PracticeHistory([ended]), today: start.dayNumber, firstWeekday: 0)
+            Check.equal(insights.last7, 150)
+            Check.equal(insights.averageCycleSeconds, 150)
+            engine.cancelConfirmation(at: 500)
+            engine.endAfterCurrentCycle(at: 501)
+            for step in 1...3 { engine.nextStage(at: 501 + Double(step)) }
+            Check.equal(engine.phase, .complete)
+            let finished = PracticeRecord(id: "kept", start: start, engine: engine, device: "mac")!
+            Check.equal(finished.cycles, 2)
+            Check.equal(finished.seconds, Int(engine.activeSeconds.rounded()))
+
+            engine.begin(config, at: 1000)
+            engine.pause(at: 1040)
+            engine.resume(at: 1640)
+            engine.requestConfirmation(.end, at: 1650)
+            Check.isNil(PracticeRecord(id: "discarded", start: start, engine: engine, device: "mac"))
+            Check.isFalse(PracticeRecord.isWorthKeeping(engine))
+        }
     }
 
     func testWordsAndNumbers() {

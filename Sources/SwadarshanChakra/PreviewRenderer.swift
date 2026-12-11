@@ -13,6 +13,9 @@ enum PreviewRenderer {
                 let scenarios: [(String, CGFloat, CGFloat)] = [
                     ("ready", 1440, 900), ("running", 1440, 900), ("paused", 1280, 800),
                     ("complete", 1440, 900), ("confirming", 1280, 800),
+                    ("ending-running", 1024, 640), ("ending-paused", 1024, 640),
+                    ("ending-card", 1440, 900), ("ending-complete", 1440, 900),
+                    ("ending-confirm", 1024, 640), ("ending-confirm-empty", 1024, 640),
                     ("compact-ready", 1024, 640), ("compact-running", 1024, 640),
                     ("invalid", 1024, 640), ("fourth-form", 1440, 900), ("compact-fourth-form", 1024, 640),
                     ("first-form", 1440, 900), ("third-form", 1440, 900), ("fifth-form", 1440, 900),
@@ -219,6 +222,20 @@ enum PreviewRenderer {
             }
             return .init(defaults: defaults, automaticTicks: automaticTicks, initialEngine: initialEngine,
                          store: .memory(kept), clock: { sampleNow }, firstWeekday: 1, finishedPracticeID: finished)
+        }
+        if name.hasPrefix("ending-") {
+            var engine = SessionEngine(introductionDuration: name == "ending-card" ? 3 : 0)
+            engine.begin(try! SessionConfiguration(cycles: 3, minutesPerStep: 1), at: 0)
+            if name != "ending-confirm-empty" {
+                for step in 1...5 { engine.nextStage(at: Double(step) * 20) }
+            }
+            engine.endAfterCurrentCycle(at: 101)
+            if name == "ending-paused" { engine.pause(at: 110) }
+            if name.hasPrefix("ending-confirm") { engine.requestConfirmation(.end, at: 110) }
+            if name == "ending-complete" {
+                for step in 6...10 { engine.nextStage(at: Double(step) * 20) }
+            }
+            return SessionModel(defaults: defaults, automaticTicks: false, initialEngine: engine)
         }
         if let stage = turns[name] {
             var engine = SessionEngine()

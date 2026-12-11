@@ -273,19 +273,23 @@ private struct ConfirmationOverlay: View {
         switch model.engine.pendingConfirmation {
         case .restart: return "Begin this practice again?"
         case .quit: return "End your practice and quit?"
-        default: return "End this practice?"
+        default: return "End this practice now?"
         }
     }
     private var message: String {
-        model.engine.pendingConfirmation == .restart
-        ? "Your current progress will be cleared. You’ll return to the first form of the first cycle."
-        : "Your current progress will be cleared. You can begin a new practice whenever you’re ready."
+        let kept = model.engine.completedCycles
+        let result = kept == 0
+            ? "No complete cycles yet, so nothing will be saved."
+            : "Your \(HistoryText.count(kept, "completed cycle")) and \(kept == 1 ? "its" : "their") practice time will be kept."
+        let restart = model.engine.pendingConfirmation == .restart
+            ? " You’ll begin again at the first step." : ""
+        return "The unfinished cycle and all its time will be discarded. \(result)\(restart)"
     }
     private var actionLabel: String {
         switch model.engine.pendingConfirmation {
         case .restart: return "Restart practice"
         case .quit: return "End and quit"
-        default: return "End practice"
+        default: return "End now"
         }
     }
 }

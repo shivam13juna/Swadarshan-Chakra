@@ -1305,7 +1305,12 @@ button { cursor: pointer; }
   flex: none;
   flex-direction: column;
   align-items: flex-end;
+  gap: 11px;
 }
+
+.cycle-end-pending { display: flex; align-items: center; gap: 10px; color: white; font-size: 12px; font-weight: 500; }
+.card-cycle-end { position: absolute; right: max(var(--edge), env(safe-area-inset-right)); bottom: max(var(--edge), env(safe-area-inset-bottom)); pointer-events: none; }
+.cycle-end-control button { pointer-events: auto; }
 
 .controls-group {
   display: flex;

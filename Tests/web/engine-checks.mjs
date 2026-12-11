@@ -26,6 +26,119 @@ const perStep = (cycles, minutes, seconds = 0) => new Config(cycles, PER_STEP, m
 const total = (cycles, minutes, seconds = 0) => new Config(cycles, TOTAL, minutes, seconds);
 const stageEngine = () => new SessionEngine(0);
 
+check("ending after this cycle keeps the original pace", () => {
+  for (const config of [perStep(3, 0, 10), total(3, 2, 30), total(3, 0, 17)]) {
+    const engine = stageEngine();
+    engine.begin(config, 0);
+    const step = config.secondsPerStage;
+    for (let index = 1; index <= 5; index++) engine.tick(index * step + index * 0.000001);
+    engine.tick(5.5 * step);
+    const remaining = engine.remainingSeconds;
+    engine.endAfterCurrentCycle(5.5 * step);
+    equal(engine.endingAfterCycle, 2);
+    equal(engine.configuration, config, "original plan stays intact");
+    equal(engine.remainingSeconds, remaining, "no change in pace");
+    for (let index = 6; index <= 10; index++) engine.tick(index * step + index * 0.000001);
+    equal(engine.phase, "complete");
+    equal(engine.completedCycles, 2);
+    equal(engine.currentCycle, 2);
+    equal(engine.stageIndex, 4);
+    equal(engine.stepSeconds.length, 2, "no next cycle row");
+    equal(engine.introductionRemaining, 0, "no next card");
+    near(engine.activeSeconds, 10 * step);
+    equal(engine.nextStage(1000), false);
+    equal(engine.tick(1001), false);
+  }
+});
+
+check("ending after this cycle resumes the same step with mode-specific pause time", () => {
+  for (const config of [perStep(3, 1), Config.freestyle(3)]) {
+    const engine = stageEngine();
+    engine.begin(config, 0);
+    for (let second = 1; second <= 3; second++) engine.nextStage(second);
+    engine.pause(3.5);
+    const remaining = engine.remainingSeconds;
+    engine.endAfterCurrentCycle(20);
+    equal(engine.phase, "running");
+    equal(engine.stageIndex, 3);
+    equal(engine.remainingSeconds, remaining);
+    equal(engine.activeSeconds, config.isTimed ? 20 : 3.5);
+    engine.nextStage(21);
+    equal(engine.phase, "running");
+    engine.nextStage(22);
+    equal(engine.phase, "complete");
+    equal(engine.completedCycles, 1);
+    equal(engine.activeSeconds, config.isTimed ? 22 : 5.5);
+  }
+});
+
+check("scheduled end survives cards, going back and confirmation", () => {
+  const engine = new SessionEngine();
+  engine.begin(Config.freestyle(3), 0);
+  engine.endAfterCurrentCycle(1);
+  equal(engine.introductionRemaining, 6);
+  engine.tick(6);
+  equal(engine.activeSeconds, 0);
+  engine.requestConfirmation("end", 7);
+  engine.cancelConfirmation(17);
+  equal(engine.endingAfterCycle, 1);
+  equal(engine.phase, "running");
+  engine.cancelCycleEnd();
+  equal(engine.endingAfterCycle, null);
+  for (let second = 18; second <= 26; second++) engine.nextStage(second);
+  equal(engine.completedCycles, 1);
+  equal(engine.isIntroducingCycle, true);
+  engine.endAfterCurrentCycle(27);
+  engine.previousStage(28);
+  equal(engine.completedCycles, 0);
+  equal(engine.endingAfterCycle, 2);
+  engine.nextStage(29);
+  equal(engine.phase, "running");
+  equal(engine.completedCycles, 1);
+  for (let second = 30; second <= 39; second++) engine.nextStage(second);
+  equal(engine.phase, "complete");
+  equal(engine.completedCycles, 2);
+  equal(engine.stepSeconds.length, 2);
+});
+
+check("scheduled end cancellation, reset and boundary guards", () => {
+  const engine = stageEngine();
+  engine.endAfterCurrentCycle(0);
+  equal(engine.endingAfterCycle, null);
+  engine.begin(perStep(3, 0, 1), 0);
+  for (let second = 1; second <= 4; second++) engine.tick(second);
+  engine.pause(5);
+  engine.endAfterCurrentCycle(8);
+  equal(engine.stageIndex, 4);
+  equal(engine.remainingSeconds, 0);
+  engine.nextStage(8);
+  equal(engine.phase, "complete");
+  equal(engine.completedCycles, 1);
+  engine.cancelCycleEnd();
+  engine.endAfterCurrentCycle(9);
+  equal(engine.endingAfterCycle, 1);
+  engine.reset();
+  equal(engine.endingAfterCycle, null);
+  engine.begin(perStep(3, 1), 10);
+  engine.endAfterCurrentCycle(11);
+  engine.pause(12);
+  engine.cancelCycleEnd();
+  equal(engine.phase, "paused");
+  equal(engine.endingAfterCycle, null);
+  engine.resume(13);
+  for (let second = 14; second <= 18; second++) engine.nextStage(second);
+  equal(engine.completedCycles, 1);
+  equal(engine.phase, "running");
+  engine.endAfterCurrentCycle(19);
+  engine.requestConfirmation("restart", 20);
+  engine.confirm(21);
+  equal(engine.endingAfterCycle, null);
+  engine.endAfterCurrentCycle(22);
+  engine.tick(100, 2.5);
+  equal(engine.phase, "paused");
+  equal(engine.endingAfterCycle, 1);
+});
+
 check("five forms in order", () => {
   equal(STAGES.length, 5, "count");
   equal(STAGES[3].context, "संगम युग में", "stage 4 context");

@@ -111,8 +111,6 @@ export function todayNumber(moment = new Date()) {
 
 // MARK: Practices
 
-/// A practice is kept once it has a minute of practice, or a whole cycle.
-export const MINIMUM_SECONDS = 60;
 const MAXIMUM_SECONDS = 10_000_000;
 const TIMINGS = [PER_STEP, TOTAL, FREESTYLE];
 const [MINIMUM_CYCLES, MAXIMUM_CYCLES] = SessionConfiguration.cycleRange;
@@ -141,17 +139,20 @@ export function manuallyAddedRecord(id, start, seconds, cycles) {
 
 export const averageSecondsPerStep = record => record.manual && record.cycles > 0 ? record.seconds / (record.cycles * STAGES.length) : null;
 
-/// The practice under way or just ended, as the engine has counted it.
+/// Only complete cycles belong in history, including checkpoints saved during a practice.
 export function recordFromEngine(id, start, engine, device) {
-  const steps = STAGES.map((_, step) => Math.round(engine.stepSeconds.reduce((sum, cycle) => sum + cycle[step], 0)));
+  if (!isWorthKeeping(engine)) return null;
+  const cycles = engine.stepSeconds.slice(0, engine.completedCycles);
+  const steps = STAGES.map((_, step) => Math.round(cycles.reduce((sum, cycle) => sum + cycle[step], 0)));
+  const seconds = Math.round(cycles.reduce((sum, cycle) => sum + cycle.reduce((total, time) => total + time, 0), 0));
   return makeRecord({
-    id, start: practiceTimeText(start), seconds: Math.round(engine.activeSeconds), cycles: engine.completedCycles,
+    id, start: practiceTimeText(start), seconds, cycles: engine.completedCycles,
     planned: engine.configuration.cycles, timing: engine.configuration.timing, steps, device,
   });
 }
 
-/// Whether the practice so far is worth keeping: a minute of practice, or a whole cycle.
-export const isWorthKeeping = (engine) => engine.activeSeconds >= MINIMUM_SECONDS || engine.completedCycles >= 1;
+/// A practice is kept once it has a whole cycle, however long that took.
+export const isWorthKeeping = (engine) => engine.completedCycles >= 1;
 
 /// A whole number, as JSON writes it: not a fraction, and not true or false.
 const integer = (value) => (typeof value === "number" && Number.isInteger(value) && Math.abs(value) < 1e15 ? value : null);
@@ -235,8 +236,8 @@ export class PracticeHistory {
     this.records.splice(position === -1 ? this.records.length : position, 0, record);
   }
 
-  /// Lets go of the practice under way, kept earlier, that going back a step has left with neither a
-  /// minute nor a whole cycle. It returns, under the same id, once it has either again.
+  /// Lets go of a practice that going back a step has left with no complete cycles. It returns
+  /// under the same id once a cycle completes again.
   remove(id) {
     this.records = this.records.filter((kept) => kept.id !== id);
   }
@@ -492,7 +493,7 @@ export class PracticeInsights {
     const year = [...days].filter(([day]) => day >= today - 364 && day <= today).map(([, totals]) => totals.seconds)
       .sort((a, b) => a - b);
     /// The daily time that shows in full gold: most days of the last year with practice reach it.
-    this.fullDay = year.length ? Math.max(MINIMUM_SECONDS, year[div(9 * year.length + 9, 10) - 1]) : 0;
+    this.fullDay = year.length ? Math.max(60, year[div(9 * year.length + 9, 10) - 1]) : 0;
     this.mostHeat = Math.max(0, ...heat.flat());
   }
 

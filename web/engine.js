@@ -182,6 +182,8 @@ export class SessionEngine {
     this.configuration = SessionConfiguration.standard;
     this.stageIndex = 0;
     this.completedCycles = 0;
+    // The requested final cycle; the original plan and each step's duration stay intact.
+    this.endingAfterCycle = null;
     this.remainingSeconds = 60;
     this.introductionRemaining = 0;
     /// The time practiced: every running step, plus pauses spent with a timed practice (isPresent).
@@ -201,7 +203,7 @@ export class SessionEngine {
   }
 
   get currentStage() { return STAGES[this.stageIndex]; }
-  get currentCycle() { return Math.min(this.completedCycles + 1, this.configuration.cycles); }
+  get currentCycle() { return this.phase === "complete" ? this.completedCycles : Math.min(this.completedCycles + 1, this.configuration.cycles); }
   /// A card is showing, before the step at stageIndex.
   get isIntroducing() { return this.phase === "running" && this.introductionRemaining > 0; }
   /// The "Cycle N" card, the first of the two before a cycle's first step.
@@ -382,6 +384,18 @@ export class SessionEngine {
     this.phase = "confirming";
   }
 
+  /// Resume the same step if paused, then end at this cycle's fifth step. Going back to an earlier
+  /// cycle does not move the requested boundary. It never skips a step or changes its pace.
+  endAfterCurrentCycle(now) {
+    if (!["running", "paused"].includes(this.phase) || this.endingAfterCycle != null) return;
+    this.endingAfterCycle = this.currentCycle;
+    if (this.phase === "paused") this.resume(now);
+  }
+
+  cancelCycleEnd() {
+    if (["running", "paused"].includes(this.phase)) this.endingAfterCycle = null;
+  }
+
   cancelConfirmation(now) {
     if (this.phase !== "confirming") return;
     const shouldResume = this.resumeOnCancel;
@@ -445,7 +459,7 @@ export class SessionEngine {
     this.transitionCount += 1;
     if (this.stageIndex === STAGES.length - 1) {
       this.completedCycles += 1;
-      if (this.completedCycles === this.configuration.cycles) {
+      if (this.completedCycles === this.configuration.cycles || this.completedCycles === this.endingAfterCycle) {
         this.remainingSeconds = 0;
         this.phase = "complete";
         return;

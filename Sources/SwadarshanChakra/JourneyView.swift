@@ -130,7 +130,7 @@ struct JourneyView: View {
             Text("Your journey begins with your first practice.")
                 .font(.system(size: dense ? 22 : 26, weight: .regular, design: .serif)).foregroundColor(Palette.ivory)
                 .multilineTextAlignment(.center)
-            Text("A minute of practice or a complete cycle is saved here. To bring practices from another device, choose Backups → Import backup.")
+            Text("Complete cycles and their practice time are saved here. To bring practices from another device, choose Backups → Import backup.")
                 .font(.system(size: 13)).foregroundColor(Palette.muted).multilineTextAlignment(.center)
                 .lineSpacing(3).frame(maxWidth: 520).fixedSize(horizontal: false, vertical: true)
         }
