@@ -1,151 +1,98 @@
 # Google sign-in and practice sync
 
-Status: proposal for review, not implemented. Prepared 11 December 2026 against app version 1.6.0.
+Status: implemented and configured for release 1.7.0 (build 11). Real Mac Google sign-in, Keychain restoration in a fresh process, and private Firestore account access passed on 12 December 2026. The owner added the Web OAuth callback, Google accepts it, and both website sign-in routes reach Google account selection. The built Mac app is in `dist/Swadarshan Chakra.app`. Deployment and remaining live checks are recorded below.
 
-The proposed first release lets someone sign in with the same Google account on the Mac app and website and see the same practice history, manual entries, totals, and statistics. Practice remains available without an account and without an internet connection. Signing in enables cloud sync; it does not control the meditation timer on another device.
+## Infrastructure and cost
 
-## Recommended approach
+The existing Firebase project, `swadarshan-chakra`, still hosts the website. This implementation adds a registered web app and the **default Standard Firestore database in Mumbai (`asia-south1`)**. Firebase returned `freeTier: true` for that database. The tested Firestore rules and empty index configuration have been deployed. Billing remains disabled. Database deletion protection is enabled; PITR and paid backups are disabled.
 
-Use **Firebase Authentication with Google sign-in**, plus **Cloud Firestore for practice records**, in the existing `swadarshan-chakra` Firebase project, subject to checking its configuration. Authentication establishes the user's identity; Firestore stores the data shared by their devices. Use the Firebase UID as the account key, never an email address. The Firebase Apple and web SDKs support exchanging Google sign-in for Firebase authentication. [Apple authentication guide](https://firebase.google.com/docs/auth/ios/google-signin), [web authentication guide](https://firebase.google.com/docs/auth/web/google-signin).
+The implementation targets the **Spark plan**. It uses Google authentication and Firestore directly, without Cloud Functions, Cloud Run, or a paid backend. The earlier proposal's native Google SDK and server-owned account lifecycle have been replaced: the owner confirmed that no Apple signing certificate is available and requested a low-cost setup.
 
-| Component | Responsibility |
-| --- | --- |
-| Google sign-in + Firebase Authentication | Sign in, restore the account, refresh credentials, sign out |
-| Cloud Firestore | Store each account's practice records and deliver changes to connected devices |
-| Local account storage + durable upload queue | Save immediately, work offline, retry safely after reconnecting or restarting |
-| Small authenticated backend functions | Provision an account's sync profile and delete its cloud data reliably |
+Google sign-in is available without phone-auth charges. Firestore includes 1 GiB stored data, 50,000 reads/day, 20,000 writes/day, 20,000 deletes/day, and 10 GiB/month outbound transfer. These quotas belong to the project, not each person. A small practice app should fit, but usage determines that; free quota is not a guarantee of unlimited service. On Spark, exceeding quota can interrupt cloud operations. The durable local queue keeps practices for retry. No billing account was linked. [Firebase pricing](https://firebase.google.com/pricing), [Firestore quotas](https://firebase.google.com/docs/firestore/quotas).
 
-```mermaid
-flowchart LR
-    M[Mac app and local history] <-->|Practice records| D[(Firestore, separated by Firebase UID)]
-    W[Web app and local history] <-->|Practice records| D
-    M -->|Google credential| A[Firebase Authentication]
-    W -->|Google sign-in| A
-    A -->|Identity checked by access rules| D
+## What is implemented
+
+- Optional Google sign-in, account display, sign-out, retry, local-cache removal, and account deletion controls in the overview header. Account controls stay outside active meditation.
+- The Mac opens the default browser with a **Desktop OAuth client**, PKCE S256, a random state and nonce, and a temporary listener bound to `127.0.0.1`. It validates the callback, exchanges the Google ID token through Firebase Auth, and stores Firebase credentials in the macOS Keychain. Sign-in allows ten minutes for account selection and consent. The listener closes after success, cancellation, or timeout. No Google password is collected by the app.
+- The website uses pinned, bundled Firebase Auth and Firestore SDKs. It offers a popup and a separate same-tab redirect action. The auth domain is the same `swadarshan-chakra.web.app` origin as Hosting.
+- Guest history and each Firebase UID have separate local stores. Account changes wait until practice finishes. Delayed responses are fenced to the originating account; pending work is never reassigned to a different UID.
+- Native history and its upload queue are written atomically to one account file. Web history and its queue share one IndexedDB transaction, including concurrent tabs.
+- Manual practices, completed-cycle checkpoints, reductions, and removals sync. Derived statistics remain local, including the average **per cycle over the last seven days**. Preferences and live meditation state do not sync.
+- Existing guest history requires an explicit choice before upload. Migration preserves guest history and creates a recovery backup. Matching IDs keep the cloud copy. Possible overlapping practices are unchecked for review, rather than silently deleted from cloud history.
+- Version-one backup files remain compatible and contain no credentials or sync metadata. Signed-in imports add previously unseen IDs; they do not overwrite an existing cloud revision or its tombstone.
+
+Google's desktop OAuth flow permits browser authorization with a loopback callback. Firebase's REST API exchanges provider credentials for Firebase credentials; REST Firestore requests authenticated with those Firebase tokens are checked by Firestore Security Rules. The native app therefore does not require the Google Apple SDK's signing/Keychain-access-group setup. **This is not Apple notarization**: distribution remains ad hoc signed, as before. [Desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app), [Firebase Auth REST API](https://firebase.google.com/docs/reference/rest/auth), [Firestore REST authentication](https://firebase.google.com/docs/firestore/use-rest-api).
+
+The packaged-app checks also verify that OAuth configuration comes from the embedded app resources, not SwiftPM’s build-directory fallback, and exercise a temporary Keychain item and a simulated browser callback without using a real Google account. This establishes local callback/storage feasibility, not approval of the real Google OAuth configuration.
+
+## Protocol and storage
+
+Each practice is stored at `users/{uid}/practices/{documentKey}`. The key is the unpadded base64url encoding of the original ID's UTF-8 bytes, supporting IDs from old backups. Its payload is:
+
+```text
+id, schemaVersion: 1, originInstallationId, writerRevision,
+operationId, deleted, record, updatedAt
 ```
 
-## What the repository already provides
+`record` contains the existing backup fields (`id`, original offset-bearing `start`, `seconds`, `cycles`, `planned`, `timing`, optional `steps`, `device`, `manual`). A tombstone has `deleted: true` and `record: null`. `updatedAt` is a Firestore server timestamp, not the device clock.
 
-| Existing piece | Consequence for this work |
-| --- | --- |
-| [.firebaserc](.firebaserc) selects `swadarshan-chakra`; [firebase.json](firebase.json) configures Hosting | Reuse this project if appropriate. Repository files do not establish whether Authentication, Firestore, billing, or OAuth clients are already configured in the console. |
-| [Package.swift](Package.swift) targets macOS 13 and has no external dependencies | Native SDK compatibility and the command-line build need a small feasibility implementation first. |
-| [PracticeStore.swift](Sources/SwadarshanChakra/PracticeStore.swift) writes a local JSON history; [web/app.js](web/app.js) uses one `practiceHistory` localStorage entry | Neither is separated by account or maintains a durable sync queue today. |
-| [PracticeHistory.swift](Sources/MeditationCore/PracticeHistory.swift) and [web/history.js](web/history.js) share record IDs and a version-one backup format | Preserve these IDs and backup compatibility. Share protocol fixtures between Swift and JavaScript. |
-| The current backup merge prefers the copy with more seconds | This is unsuitable for sync: a newer correction can legitimately contain fewer cycles and fewer seconds. |
-| Completed-cycle checkpoints can be removed by going back a step | Sync must transmit reductions and removals, not merely append records. |
-| The release script signs ad hoc; the website has a strict same-origin Content Security Policy | Native signing and web authentication/network policy changes are part of the implementation. |
+An originating installation increases `writerRevision` for every durable change. An upload transaction or conditional REST commit accepts a greater revision from that origin even if its duration is shorter. Retries of the same operation are idempotent. Older revisions cannot restore discarded cycles. A callback acknowledging revision 1 cannot remove locally pending revision 2. Same-revision conflicts and different-origin collisions preserve the local payload separately for export and review. The backup merge's “longer duration wins” behavior is not used for sync.
 
-The Firebase console and Apple developer account have not been inspected or changed for this proposal.
+Going back from cycle 2 into cycle 1 produces a tombstone if no complete cycle remains; completing it again restores that same ID with a higher revision. End-now still discards the whole unfinished cycle. Identical checkpoints produce no new operation, and timer ticks do not generate cloud writes.
 
-## First-release behavior
+The website uses a memory-only Firestore cache and account/history listeners for the active account. IndexedDB owns its durable queue. The Mac queries changes by server `updatedAt`, inclusively, with pagination and document-ID ordering, on local changes, on window activation, and every 30 seconds while the app is active and its window is visible. It does not poll an idle background window. Native sync is eventually consistent within that interval while in use. Initial downloads and reconnects consume reads; each signed-in device also checks its account state.
 
-| Situation | Proposed behavior |
-| --- | --- |
-| No account | Continue using the app and local history as today. A small **Sign in to sync** action appears in the setup/completion header. |
-| Google sign-in | Use Google's standard sign-in flow and button treatment. Request identity scopes only; no Drive, Gmail, or Calendar access. |
-| First sign-in on a device | Explain which Google account is selected and offer **Add this device's history to my account** or **Keep it on this device** before uploading existing guest history. |
-| Signed in | Show the account and a restrained status: **Synced**, **Syncing**, **Saved on this device · offline**, or **Sign in again**. Keep account controls out of the meditation artwork. |
-| Practice or manual entry saved | Save locally first. Queue the changed record, then send it when authenticated and online. Connected devices update their history and derived statistics. |
-| Offline, server unavailable, or storage quota reached | Practice continues. Preserve queued changes and show the problem without blocking the timer. Never report “Synced” before a server acknowledgement. |
-| Active practice | Remote history changes may update totals, but never change its step, countdown, pause state, or chosen final cycle. Account switching waits until the practice ends. |
-| Sign out | Stop listeners and uploads, clear the displayed account history, and return to the separate guest history. Pending work stays tied to its original account. |
-| Different Google account | Load only that UID's local and cloud data. Never upload account A's history or queued writes into account B. |
+## Deletion on the free plan
 
-Include manual practices and imported backups. Compute the calendar, streaks, lifetime totals, and the last-seven-days average per cycle from the merged records using the existing logic. Do not sync derived statistics independently.
+`users/{uid}` contains a small control document whose state is initially `active`. Rules allow only the matching authenticated UID to create it. A recent sign-in is required to change it permanently to `deleted`; clients can never reactivate or delete the marker.
 
-Keep timing preferences, full-screen behavior, countdown visibility, and other device settings local in the first release. Live session handoff, simultaneous control of one practice, additional login providers, and a new history-editing interface are later features.
+Deletion reauthenticates, marks the account deleted, removes its practice documents in batches, and finally deletes the Firebase Auth user and the initiating device's account cache. If deletion is interrupted, sign in to the same account and retry **Delete account and cloud history**. The irreversible marker blocks all further practice writes throughout retries, including stale queued uploads. A subsequent new Firebase UID is a separate account.
 
-## Native sign-in: resolve this first
+**A minimal UID-keyed deletion marker is intentionally retained.** It contains no practice records, email, name, or Google tokens. Removing it would let an old still-valid Firebase token recreate the account path. There is no unattended server cleanup in this Spark implementation: deletion must finish from a connected client. Offline devices, signed-out account caches, recovery backups, and exported files can retain copies; remove those separately when necessary. Clients that observe the deletion marker clear the matching cache and stop uploads.
 
-The preferred path adds `GoogleSignIn`, `FirebaseAuth`, and `FirebaseFirestore` through Swift Package Manager. Register the native app with bundle ID `com.swadarshan.chakra`, add the Firebase configuration and reversed-client-ID URL scheme, and route the authentication callback through the existing AppKit lifecycle. Restore the account on launch and use the SDKs' credential storage rather than putting tokens in preferences or history. Google's guide includes a macOS URL-event handler. [Mac integration](https://developers.google.com/identity/sign-in/ios/sign-in).
+Firestore rules deny other UIDs and guests, validate field names and bounds, and enforce record origin and increasing revisions. No service-account private key or web OAuth client secret belongs in the app or website. The public Firebase app configuration identifies the project; rules provide access control. No Analytics SDK is initialized.
 
-**The current ad-hoc signing pipeline does not meet Google's documented credential-storage setup.** Google specifies an Apple-issued signing certificate and a macOS Keychain access group. Its native SDK setup also specifies an **iOS-type OAuth client for macOS**, alongside the appropriate web/server client ID for backend identity. Validate these details against the configured project before creating clients. [Google setup and signing requirements](https://developers.google.com/identity/sign-in/ios/start-integrating).
+## Google console configuration
 
-The first milestone must prove sign-in, Firebase credential exchange, token restoration after relaunch, and one private Firestore read/write in a **packaged Mac app**. Check macOS 13 compatibility, the selected SDK versions, Keychain entitlements, and the command-line build. Firebase labels macOS Authentication support as partial, so an iOS tutorial alone is not sufficient evidence that the packaged Mac flow works. [Firebase Apple platform support](https://firebase.google.com/docs/ios/learn-more).
+The owner has enabled Google, supplied a Desktop OAuth client for this project, and confirmed the website domain. Both client configurations are enabled. Real Mac sign-in and credential restoration pass. On 12 December 2026, the owner added `https://swadarshan-chakra.web.app/__/auth/handler` to the **Web application client whose ID starts `111229080630-u53k`** while retaining the default Firebase handler. Google now accepts this callback. An isolated browser using the built website, real Firebase configuration, and production CSP reached Google account selection through both popup and same-tab sign-in. Popup cancellation returned safely to the website. These browser checks stopped before account selection and uploaded no history.
 
-For distributed builds, plan the Apple signing identity, secure CI credential handling, and notarization. Pin reviewed dependencies in `Package.resolved`. Update packaging to include required SDK resources as well as the app's existing resource bundle. If the preferred SDK path cannot fit the available signing/toolchain setup, stop at that milestone and compare a browser-mediated OAuth alternative; that alternative is not included as an assumed fallback implementation.
+1. Open [Firebase Authentication](https://console.firebase.google.com/project/swadarshan-chakra/authentication). Click **Get started**, enable **Google**, select the project support email, and save. Configure the OAuth consent screen's branding, audience, and any test users in [Google Auth Platform](https://console.cloud.google.com/auth/overview?project=swadarshan-chakra).
+2. Check Authentication's authorized domains include `swadarshan-chakra.web.app`. For the **web** OAuth client, authorize `https://swadarshan-chakra.web.app/__/auth/handler` as a redirect URI. Keep the existing Firebase domain's handler if Google created it. Same-origin redirect configuration matters for Safari storage restrictions. [Firebase redirect setup](https://firebase.google.com/docs/auth/web/redirect-best-practices).
+3. In [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients?project=swadarshan-chakra), create a **Desktop app** OAuth client in the same project. Download its JSON to `config/google-desktop-client.json` (gitignored). Do not use the web client's secret in this file. The desktop client is a public installed-app client; any desktop `client_secret` provided by Google is not a confidential backend credential.
+4. In the Google provider's external/allowed client IDs, include the desktop client ID if it is not already accepted. Test the actual token exchange; do not assume a desktop audience is accepted solely because web login works. [Google provider client configuration](https://docs.cloud.google.com/identity-platform/docs/web/google).
+5. Review `config/auth.local.json` (already prepared locally from the Firebase web registration; otherwise copy `config/auth.example.json`). Set `enabled` to `true`, then run `node scripts/configure-auth.mjs`. It imports the desktop JSON and writes public native and web configurations. Neither source configuration contains the desktop client value. `scripts/package-auth.py` injects that value into the packaged app before signing, using the ignored local download or `GOOGLE_DESKTOP_CLIENT_SECRET` in CI. That GitHub Actions secret has been configured. It never prints credentials.
+6. Deploy the tested rules with `firebase deploy --only firestore:rules,firestore:indexes --project swadarshan-chakra`. Build with `npm ci && npm run build` and `./scripts/build-app.sh`. The website deploys from `.web-build`, not the source directory.
+7. Validate the release with real Mac login, cancel, restart/restore, Google account switching, Mac ↔ web practice sync, and deletion with designated test accounts. Check popup and same-tab redirect on Safari, iPad Safari, and Chrome. The completed checks and remaining device checks are recorded below; guest-history migration remains an explicit user action.
 
-## Web sign-in and deployment
+The automated emulator suites do not create production users or practices. The explicit real-Google check opens the owner’s browser and, after consent, provisions only their account control document; it never uploads guest or fabricated practice records. The emulator fixtures use a `demo-` project and disposable local browser profiles.
 
-Add the modular Firebase web SDK with pinned dependencies and a small bundling step that produces locally served JavaScript. The current website has no build step, so update its workflow and local development instructions together.
+## Validation and development
 
-Use a popup from a deliberate user click where suitable, with a tested redirect flow for mobile browsers and popup-blocked cases. For the existing `swadarshan-chakra.web.app` site, configure the matching `authDomain`, authorized domain, and `/__/auth/handler` redirect URI. Firebase documents additional configuration for redirect sign-in on `web.app` hosts under modern browser storage restrictions. Test Safari and iPad Safari as well as Chrome. [Redirect setup](https://firebase.google.com/docs/auth/web/redirect-best-practices).
+Use Node **24.12 or newer** for the pinned Firebase 13 SDK; Java 17+ is needed by the currently used Firestore emulator. Swift checks and app packaging use the repository's existing CLT-compatible toolchain script.
 
-The current CSP permits only same-origin scripts and connections. Add the exact Google/Firebase script, frame, and connection destinations required by the chosen integration; verify them under the production headers. Preserve the other restrictions and avoid broad wildcard allowances. Update the Hosting workflow to build the web assets. Deploy Firestore rules and indexes through an appropriately scoped deployment identity; the existing Hosting credential must not be assumed to have those permissions.
+```sh
+npm ci
+npm test
+npm run build
+./scripts/check.sh
+npm run test:emulators
+./scripts/build-app.sh
+"dist/Swadarshan Chakra.app/Contents/MacOS/SwadarshanChakra" --verify-auth
+"dist/Swadarshan Chakra.app/Contents/MacOS/SwadarshanChakra" --verify-history
+```
 
-## Data and conflict rules
+`--verify-auth` checks isolated native account persistence, Keychain restore/sign-out, random callback state rejection, PKCE and nonce. `--verify-auth-emulator` additionally exercises native REST sync against Auth on port 9099 and Firestore on 8080 after the rules test loads this repository's rules. It never targets the production project.
 
-Store one document per practice under `users/{uid}/practices/{documentKey}`. Keep the original practice ID in the payload and use a deterministic safe encoding for document keys, including IDs from older backups. Do not store the whole history as one shared document.
+The security tests cover guests, cross-user access, invalid payloads, origin changes, lower/same revisions, cycle tombstones, restores, recent-auth deletion, marker immutability, and stale writes after deletion. Pure storage tests cover concurrent transactions, rollback, account boundaries, queued acknowledgements, and conflicts. The existing engine/history/browser checks protect guest practice and cycle-ending behavior.
 
-| Data | Proposed fields |
-| --- | --- |
-| Existing practice payload | `id`, `start` with its original UTC offset, `seconds`, `cycles`, `planned`, `timing`, optional `steps`, `device`, `manual` |
-| Sync metadata | `schemaVersion`, `originInstallationId`, monotonically increasing `writerRevision`, `operationId`, server `updatedAt`, `deleted` |
-| Local account state | UID, records, acknowledged revisions, pending operations, migration decisions, sync status |
+Local validation: 70 Swift core checks (1,119 assertions), 37 web engine checks, 15 web history checks, 5 sync/storage tests, the Firestore rule suite, 12 emulator-backed account browser checks, 86 guest browser checks, 12 packaged callback/Keychain/resource checks, the packaged history suite, and native REST emulator round trips passed.
 
-Preserve original practice dates and offsets so uploading from another time zone does not move a practice to a different calendar day. Keep unknown per-form timings absent for manual or legacy records. Existing backups may include historical partial practices; retain them as recorded rather than applying today's completion rule retroactively.
+Run the account browser fixture with `CHROME_BIN` pointing to a Chrome/headless-shell executable: `firebase emulators:exec --project demo-chakra --only auth,firestore 'node --test Tests/auth/emulator-checks.mjs && node Tests/auth/browser-checks.mjs'`. It uses an isolated temporary profile, only fixture accounts, and production CSP plus local emulator connections. It checks guest migration consent, acknowledged manual practice, account switching deferred during practice, account separation/restoration, deletion-cache clearing, and mobile layout.
 
-The following rules are application design decisions, not behavior provided automatically by Google login:
+Live validation on 12 December 2026: the packaged Mac app completed real Google browser sign-in, exchanged the provider credential for a Firebase session, saved it in Keychain, and accessed the private Firestore account control document. A separate invocation restored the saved account and accessed Firestore without another login. Neither check uploaded practice history. An initial real login exposed a missing embedded configuration value; that packaging bug is fixed and covered by the packaged check. The sign-in timeout was increased from three to ten minutes after an unattended attempt expired, and the successful login used the rebuilt app. After the owner saved the Web callback, Google stopped returning `redirect_uri_mismatch`. The built website's real Firebase popup, popup cancellation, and same-tab redirect passed in an isolated Chromium browser under production CSP, with no website JavaScript or CSP errors. Both sign-in routes reached Google's account-selection page; these checks did not sign into a Google account.
 
-1. **A live practice has one originating installation.** Only that installation advances or rewinds that session in this release. A different device creates independent practice IDs and cannot resume an already-running session.
-2. **Write revisions, not maximum durations.** Atomically increment the originating record's revision with each durable change. Apply a larger revision even when its payload has fewer cycles or fewer seconds. Do not use the current “longer record wins” backup merge or device wall-clock timestamps to resolve sync.
-3. **Retry idempotently.** While online, use a Firestore transaction to compare the stored origin/revision and apply a newer operation. Replaying an acknowledged operation changes nothing. Reject stale revisions; flag conflicting payloads at the same revision rather than choosing arbitrarily.
-4. **Transmit removals explicitly.** If going back removes the last completed cycle, send a tombstone for that practice ID. A stale offline copy must not recreate it. If the originating practice completes a cycle again, a higher revision can replace that tombstone. Retain tombstones for the first release; do not expire them without a separate stale-client strategy.
-5. **Merge independent practices by ID.** Same-ID imports do not overwrite a newer cloud revision. Different-ID records that appear to describe the same sitting are offered for review during import/migration; an overlap in clock time alone is not grounds for silently deleting cloud data.
-6. **Recompute locally.** Apply remote changes to history and insights without modifying `SessionEngine`. Coalesce identical checkpoints; never send the 200 ms timer ticks to Firestore.
+To repeat the live checks, run `"dist/Swadarshan Chakra.app/Contents/MacOS/SwadarshanChakra" --verify-google-sign-in`, complete Google sign-in in the browser, then run the same executable with `--verify-google-restore`. These checks use the real account, save its Firebase credential in Keychain, and provision only its private account control document. They do not upload practice history. Main-branch workflows deploy the built website and publish the packaged Mac release.
 
-Firestore's offline cache uses last-write-wins for multiple changes to one document. That does not enforce the rules above. Prefer an explicit account-scoped local queue and memory-only Firestore cache initially, so pending writes and account transitions have one owner. Firestore transactions fail offline; keep work queued locally until they can run online. [Offline behavior](https://firebase.google.com/docs/firestore/manage-data/enable-offline), [transaction behavior](https://firebase.google.com/docs/firestore/manage-data/transactions).
+Release limitations: real website Google login, real two-device production practice sync, and Safari/iPad redirect behavior remain unverified. Emulator success and native login do not establish those results.
 
-On the Mac, store history and its pending operations in one atomically written account-state file. On the web, use an IndexedDB transaction for the record and queue entry, including coordination between tabs. Keep the version-one JSON export as a separate history-only view of this data; sync metadata and credentials do not belong in backups.
-
-## Preserve the cycle-ending behavior
-
-| Example | What every synced device must eventually show |
-| --- | --- |
-| Finish cycle 1, end during step 3 of cycle 2 | One completed cycle, with only cycle 1's time |
-| Plan 3 cycles, choose End after this cycle during cycle 2 | Two completed cycles and their time; original plan remains 3 |
-| End during cycle 1 | No new practice entry |
-| Cycle 1 was uploaded; go back from cycle 2 into cycle 1 | Remove that completed-cycle checkpoint through a newer revision/tombstone, including on other devices |
-| Complete that cycle again | Restore the same practice ID once, with the newer time |
-| An old device reconnects with the earlier, longer copy | Its stale payload does not restore discarded time |
-| Two devices record different sessions offline | Both sessions appear after reconnecting, once each |
-
-## Existing history and account lifecycle
-
-Before migrating, save a local recovery backup. Preserve the guest history until migration is acknowledged. Fetch the account's existing records, match IDs, show possible duplicate sittings, and upload only the accepted entries. Record which account the user attached them to so retries, reinstall flows, or switching accounts do not silently attach the same guest data elsewhere. Exact-ID conflicts keep the current cloud revision and expose any differing local copy for review.
-
-Partition storage into guest and UID-specific profiles. Capture the owning UID at practice start and tag every queued operation and asynchronous callback with it. On sign-out/account change, detach listeners and fence late callbacks before switching the visible profile. Retained account caches become visible only for the matching authenticated identity; they never turn into guest data. Offer an explicit way to remove an account's local cache, explaining any unsynced work before deletion.
-
-Use a server-owned account control document at `users/{uid}` with an active/deleting state. An idempotent backend operation provisions it only after checking that the authenticated Firebase user still exists, is enabled, and has an unrevoked session. Clients cannot create or reactivate this control document. Every practice write requires an existing active account document.
-
-Include **Delete account and cloud history** in the account controls. Require recent authentication and explicit confirmation. A trusted, retryable backend operation marks the account as deleting, blocks further writes, removes its practice documents and subcollections, deletes the Firebase Auth user, and finally removes the control document. A missing account document also denies practice writes, so old queued writes cannot recreate data; provisioning must not recreate a deleted Firebase user. Do not offer an arbitrary caller-supplied deletion path. Offer export first. Firebase documents using a callable function for recursive data deletion. [Deletion approach](https://firebase.google.com/docs/firestore/solutions/delete-collections).
-
-Update the application's privacy text: signed-in practice history is stored in Firebase, while guest practice remains local. The current “no accounts / app never goes online” wording will need to reflect this opt-in feature. Do not add Analytics as a side effect of adding Firebase.
-
-## Access control and operating cost
-
-Firestore rules must require an authenticated UID matching the path, validate the payload and allowed fields, and enforce revision/origin invariants. Deny access to another account's records and deny writes while an account is being deleted. Treat public Firebase app configuration as identifiers, not as the security boundary. Keep service-account keys and Apple signing private keys out of both app bundles and browser assets. [Firestore rules](https://firebase.google.com/docs/firestore/security/rules-conditions), [Firebase configuration](https://firebase.google.com/docs/ios/learn-more).
-
-Keep listener ownership explicit and detach unused listeners. An initial history download, reconnections, migration, and repeated corrections all consume operations; a timer tick should consume none. Current Firestore free quotas include 1 GiB stored data, 50,000 document reads/day, and 20,000 writes/day. These are planning context, not a guarantee that a deployed app costs nothing. Choose the database location and usage alerts after checking the actual project. [Firestore quotas](https://firebase.google.com/docs/firestore/quotas).
-
-The proposed deployed account-lifecycle functions require the Blaze plan. Confirm billing before choosing that production setup. Google authentication and routine record synchronization still use Firebase SDKs; the small backend handles account provisioning and deletion. [Functions deployment requirements](https://firebase.google.com/docs/functions/get-started).
-
-## Implementation sequence and acceptance
-
-| Stage | Deliverable and exit condition |
-| --- | --- |
-| 1. Native feasibility and cloud inventory | Confirm project ownership/configuration, signing identity and SDK compatibility; prove packaged Mac login, credential restoration, and an isolated Firestore write. |
-| 2. Data contract and local storage | Shared fixtures for revisions, tombstones, account boundaries, and legacy migration; atomic local record/queue persistence on both platforms. |
-| 3. Authentication UI | Mac and web sign-in, cancellation, restoration, sign-out, account display, and reauthentication; meditation still works without login. |
-| 4. Sync and migration | Listen, upload, retry, reconcile, show status, and attach selected guest history. Verify the complete cycle-ending matrix above. |
-| 5. Account lifecycle and access rules | Deny cross-user access; verify provisioning, resumable deletion, and stale-client behavior; establish billing and deployment permissions. |
-| 6. Release validation | Real Mac ↔ web synchronization, Safari redirects, offline/relaunch recovery, an app upgrade, documentation, signed packaging, and staged rollout. |
-
-Use Firebase Auth and Firestore emulators for automated two-user isolation, invalid writes, stale operations, retry ordering, and migration tests. Real Google sign-in still needs testing on registered apps and approved test accounts; an emulator pass does not prove OAuth redirects or Keychain persistence. [Authentication emulator](https://firebase.google.com/docs/emulator-suite/connect_auth).
-
-Acceptance also requires: manual entries appearing exactly once on both devices; unchanged statistics for the same merged history; no cross-account upload after signing out with pending work; no loss after a local write failure; cancellation leaving guest history untouched; and current version-one backups continuing to import/export.
-
-Expected repository changes include native `AuthService` and `HistorySyncService` adapters, a shared sync contract alongside `MeditationCore`, account-aware `PracticeStore` and `SessionModel`, web auth/storage/sync modules, header account controls, `Package.swift` and SDK resource packaging, OAuth configuration and entitlements, the web build/CSP, Firestore rules/indexes, emulator tests, account-lifecycle functions, and both deployment workflows. The meditation state machine should remain independent of authentication and networking.
-
-Before implementation, settle four external setup choices: use of the existing Firebase project, Apple signing/team availability, Firestore location and billing for the deletion function, and the Google OAuth consent screen's intended audience/test accounts. The recommended product defaults are optional sign-in, history-only sync, and a choice before uploading existing guest history.
+The Google sign-in images are unmodified pre-approved PNGs from [Google's branding asset bundle](https://developers.google.com/identity/branding-guidelines). They are served locally with the app; the website does not fetch decorative assets from Google.

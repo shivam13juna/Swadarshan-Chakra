@@ -1859,3 +1859,15 @@ button { cursor: pointer; }
   .cycle-chakra.is-turning,
   .brand-mark img { animation: none; }
 }
+
+/* Account controls stay in the overview, away from an active practice. */
+.account-dialog { max-width: min(540px, calc(100vw - 32px)); }
+#account-body { display: flex; flex-direction: column; gap: 14px; }
+#account-body p { margin: 0; line-height: 1.55; }
+.account-status { color: var(--gold); }
+.account-history-choices { max-height: 200px; overflow: auto; display: grid; gap: 12px; }
+.account-history-choices label { display: flex; align-items: center; gap: 10px; }
+.google-button { background: #fff; color: #1f1f1f; font: 500 14px system-ui, sans-serif; border: 1px solid #747775; border-radius: 4px; padding: 12px 20px; cursor: pointer; }
+.google-button:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+.google-button { background: transparent; border: 0; padding: 0; align-self: flex-start; }
+.google-button img { display: block; width: auto; height: 40px; }

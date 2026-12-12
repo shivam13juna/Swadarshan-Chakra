@@ -69,6 +69,10 @@ const model = {
 
 /// Every practice kept in this browser, in the backup file's format.
 const HISTORY_KEY = "practiceHistory";
+let account = null;
+let accountBusy = false;
+const pendingHistorySaves = new Map();
+let writingHistory = false;
 /// The locale's first day of the week (0 is Sunday); Monday where the browser doesn't say.
 const firstWeekday = (() => {
   try {
@@ -98,11 +102,12 @@ const refreshInsights = () => { insights = new PracticeInsights(history, todayNu
 
 /// Changes the history as it's stored now, so a practice saved in another tab is never written over.
 /// Where the browser keeps nothing, the history lasts for this visit.
-function storeHistory(change) {
+async function storeHistory(change) {
+  if (account?.uid) return account.change(change);
   const latest = readHistory() ?? history;
   const result = change(latest);
   history = latest;
-  storage.write(HISTORY_KEY, history.document());
+  if (!storage.write(HISTORY_KEY, history.document())) throw new Error("History could not be saved on this device.");
   refreshInsights();
   return result;
 }
@@ -137,7 +142,7 @@ function savePractice({ ending = false, force = false } = {}) {
   if (!isWorthKeeping(engine)) {
     if (kept) {
       savedState = null;
-      storeHistory((latest) => latest.remove(current.id));
+      saveAutomatic(current.id, null);
     }
     return;
   }
@@ -145,8 +150,35 @@ function savePractice({ ending = false, force = false } = {}) {
   const record = recordFromEngine(current.id, current.start, engine, "web");
   if (!record) return;
   if (!finished) savedState = state;
-  storeHistory((latest) => latest.upsert(record));
+  saveAutomatic(current.id, record);
 }
+
+function saveAutomatic(id, record) {
+  if (account?.deleted) return;
+  const owner = account?.uid ?? null;
+  pendingHistorySaves.set(id, { owner, record });
+  void retryHistorySaves();
+}
+async function retryHistorySaves() {
+  if (writingHistory) return;
+  writingHistory = true;
+  let failed = false;
+  try {
+    for (const [id, item] of pendingHistorySaves) {
+      if ((account?.uid ?? null) !== item.owner) continue;
+      await storeHistory(latest => item.record ? latest.upsert(item.record) : latest.remove(id));
+      if (pendingHistorySaves.get(id) === item) pendingHistorySaves.delete(id);
+    }
+  } catch {
+    failed = true;
+    model.backupMessage = "Practice could not be saved. Keep this page open and export a backup. Saving will retry.";
+    render();
+  } finally { writingHistory = false; }
+  if (!failed && [...pendingHistorySaves.values()].some(item => item.owner === (account?.uid ?? null))) {
+    queueMicrotask(retryHistorySaves);
+  }
+}
+setInterval(() => { if (pendingHistorySaves.size) void retryHistorySaves(); }, 5000);
 
 const cycles = () => SessionConfiguration.integer(model.cyclesText, SessionConfiguration.cycleRange);
 const cycleTitle = () => `Cycle ${engine.currentCycle} of ${engine.configuration.cycles}`;
@@ -205,6 +237,7 @@ function setTimingMode(mode) {
 // MARK: Actions
 
 function begin() {
+  if (accountBusy || pendingHistorySaves.size || byId("account-dialog").open) return;
   const chosen = configuration();
   if (!chosen || engine.phase !== "ready") return;
   // Freestyle saves the time fields too, for when a timer is chosen again.
@@ -331,7 +364,7 @@ function exportHistory() {
 async function importHistory(file) {
   try {
     const { history: incoming, skipped } = PracticeHistory.read(await file.text());
-    const merge = storeHistory((latest) => latest.mergeBackup(incoming.records));
+    const merge = account?.uid ? await account.import(incoming.records) : await storeHistory((latest) => latest.mergeBackup(incoming.records));
     model.backupMessage = importSummary(merge, file.name, skipped);
   } catch (error) {
     model.backupMessage = readErrorMessage(error instanceof HistoryReadError ? error : new HistoryReadError("unreadable"), file.name);
@@ -820,7 +853,7 @@ function openManualPractice() {
 
 manualForm.addEventListener("input", renderManualPractice);
 manualForm.addEventListener("change", renderManualPractice);
-manualForm.addEventListener("submit", event => {
+manualForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (!manualDialog.open || (engine.phase !== "ready" && engine.phase !== "complete")) return;
   const entry = manualEntry();
@@ -828,16 +861,13 @@ manualForm.addEventListener("submit", event => {
   const id = window.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
   const record = manuallyAddedRecord(id, practiceTimeText(practiceTimeAt(entry.start)), entry.total, entry.cycles);
   if (!record) return;
-  // Read other tabs' latest entries, and publish only after storage succeeds. Keep the form on failure.
-  const updated = new PracticeHistory((readHistory() ?? history).records);
-  updated.upsert(record);
-  if (!storage.write(HISTORY_KEY, updated.document())) {
+  try {
+    await storeHistory(latest => latest.upsert(record));
+  } catch {
     setText(manualError, "This practice couldn’t be saved. Check that browser storage is available, then try again.");
     manualError.hidden = false;
     return;
   }
-  history = updated;
-  refreshInsights();
   journeyState.month = CivilDate.dayNumber(record.time.year, record.time.month, 1);
   journeyState.selected = record.time.dayNumber;
   const records = [...history.recordsOn(record.time.dayNumber)].reverse();
@@ -1604,7 +1634,7 @@ importFile.addEventListener("change", () => {
 
 // A practice kept in another tab shows here too.
 window.addEventListener("storage", (event) => {
-  if (event.key !== HISTORY_KEY && event.key !== null) return;
+  if (account?.uid || (event.key !== HISTORY_KEY && event.key !== null)) return;
   history = readHistory() ?? new PracticeHistory();
   refreshInsights();
   if (engine.phase === "ready" || engine.phase === "complete") render();
@@ -1635,7 +1665,7 @@ const spaceBelongsTo = (target) => (engine.phase === "ready" || engine.phase ===
   : engine.phase !== "running" && (isTextField(target) || isToggle(target));
 
 document.addEventListener("keydown", (event) => {
-  if (event.isComposing || manualDialog.open) return;
+  if (event.isComposing || manualDialog.open || byId("account-dialog").open) return;
   const target = event.target;
   const modified = event.metaKey || event.ctrlKey || event.altKey;
 
@@ -1752,7 +1782,7 @@ window.addEventListener("pageshow", () => { if (inFront()) setPresent(true); });
 
 // Leaving or reloading the page mid-practice asks first, as quitting the app does.
 window.addEventListener("beforeunload", (event) => {
-  if (engine.phase === "running" || engine.phase === "paused" || engine.phase === "confirming") {
+  if (pendingHistorySaves.size || engine.phase === "running" || engine.phase === "paused" || engine.phase === "confirming") {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -1775,3 +1805,16 @@ new ResizeObserver(() => sizeTrendBars()).observe(trendChart);
 if (!navigator.connection?.saveData) {
   (window.requestIdleCallback ?? ((callback) => window.setTimeout(callback, 1500)))(preloadArtwork);
 }
+
+// Load Firebase only when this deployment is configured. Guest practice never contacts Firebase.
+fetch("auth-config.json").then(response => response.json()).then(async config => {
+  if (!config.enabled) return;
+  const { startAccount } = await import("./account.js");
+  account = await startAccount(config, {
+    guest: () => readHistory() ?? new PracticeHistory(),
+    canChange: () => (engine.phase === "ready" || engine.phase === "complete") && !manualDialog.open && pendingHistorySaves.size === 0,
+    lock: value => { accountBusy = value; },
+    deleted: uid => { for (const [id, item] of pendingHistorySaves) if (item.owner === uid) pendingHistorySaves.delete(id); },
+    history: value => { history = value; refreshInsights(); render(); },
+  });
+}).catch(() => { /* Guest practice remains available if account services cannot load. */ });

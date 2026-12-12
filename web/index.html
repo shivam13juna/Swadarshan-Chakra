@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swadarshan Chakra · स्वदर्शन चक्र</title>
-  <meta name="description" content="Practice the Swadarshan Chakra meditation in your browser: five forms, one complete cycle, timed for you. No account and no tracking.">
+  <meta name="description" content="Practice the Swadarshan Chakra meditation in your browser: five forms, one complete cycle, timed for you. Optional Google sign-in to sync your practice history.">
   <meta name="theme-color" content="#070A15">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://swadarshan-chakra.web.app/">
@@ -36,6 +36,7 @@
           <p class="brand-latin">Swadarshan Chakra</p>
         </div>
         <p class="status"><span class="status-dot" aria-hidden="true"></span><span id="status-label">Ready when you are</span></p>
+        <button id="account-button" type="button" class="quiet-button header-button" hidden>Sign in to sync</button>
         <!-- Today's practice so far; it leads down to the journey (MeditationView's todayButton) -->
         <button id="today-button" type="button" class="quiet-button header-button today-button" data-action="journey" title="Today's practice so far. Your journey is below: click, scroll down, or press J.">
           <span class="today-label">Today</span>
@@ -351,7 +352,7 @@
               </section>
             </div>
           </div>
-          <p class="history-footer">Kept in this browser · No account · No tracking</p>
+          <p class="history-footer">Guest history stays in this browser · Optional account sync · No tracking</p>
         </section>
       </div>
     </section>
@@ -516,6 +517,7 @@
         </div>
       </form>
     </dialog>
+    <dialog id="account-dialog" class="manual-dialog account-dialog" aria-label="Account and sync"><div id="account-body"></div></dialog>
     <p id="announcer" class="visually-hidden" aria-live="polite"></p>
   </main>
 </body>

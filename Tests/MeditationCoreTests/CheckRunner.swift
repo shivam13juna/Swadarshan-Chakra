@@ -50,6 +50,7 @@ enum CoreCheckRunner {
         let suite = SessionEngineTests()
         let history = PracticeHistoryTests()
         let cases: [(String, () throws -> Void)] = [
+            ("Account sync revisions, tombstones and boundaries", PracticeSyncTests().revisionsAndAccountBoundaries),
             ("Per-step durations and automatic totals", suite.testPerStepDurationsAndAutomaticTotals),
             ("Input validation", suite.testValidationRejectsOutOfRangeAndNonWholeInputs),
             ("Automatic cycles and completion", suite.testAllAutomaticSessionsFinishAtPlannedActiveTime),

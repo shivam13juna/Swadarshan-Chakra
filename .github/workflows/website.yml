@@ -9,6 +9,9 @@ on:
       - "Tests/web/**"
       - "Tests/fixtures/**"
       - "firebase.json"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/build-web.mjs"
       - ".firebaserc"
       - ".github/workflows/website.yml"
   workflow_dispatch:
@@ -34,12 +37,11 @@ jobs:
         with:
           node-version: 24
 
-      - name: Check the practice engine
-        run: node Tests/web/engine-checks.mjs
+      - name: Install pinned web dependencies
+        run: npm ci
 
-      # The same fixture as the Mac app's core checks: each reads the other's backups.
-      - name: Check the practice history
-        run: node Tests/web/history-checks.mjs
+      - name: Check account storage and build the website
+        run: npm test && npm run build
 
       - name: Deploy to Firebase Hosting
         env:

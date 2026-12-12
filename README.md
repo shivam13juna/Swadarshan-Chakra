@@ -201,7 +201,9 @@ Holding <kbd>Space</kbd> or <kbd>⌘</kbd> <kbd>Z</kbd> down never moves more th
 
 ## Privacy
 
-Everything happens on your Mac. There are no accounts, no tracking, and no internet connection: the app never goes online. Your settings and your practice history are stored only on this Mac, the history in `~/Library/Application Support/Swadarshan Chakra`. A backup goes only where you save it. The web version keeps them in your browser in the same way.
+Guest practice works offline and keeps history on your device. Configured builds offer optional Google sign-in to sync practice history through Firebase Authentication and Cloud Firestore. Existing guest history is uploaded only after you choose to add it. Account histories and pending uploads are kept separately; signing out returns to guest history. No Analytics or advertising tracking is added.
+
+Mac history is stored in `~/Library/Application Support/Swadarshan Chakra`; sign-in credentials are stored in Keychain. The website uses localStorage for guest history and IndexedDB for account history. Backups contain history only. Deleting an account erases its cloud practices and leaves a small deletion marker to block stale uploads; offline devices and exported backups may retain copies. See [Google sign-in setup and rollout status](auth.md).
 
 ## For developers
 

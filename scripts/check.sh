@@ -10,5 +10,6 @@ swift run --build-system "$build_system" CoreChecks
 if command -v node >/dev/null 2>&1; then
   node Tests/web/engine-checks.mjs
   node Tests/web/history-checks.mjs
+  if [ -d node_modules/fake-indexeddb ]; then node --test Tests/auth/*.test.mjs; fi
 fi
 swift build --build-system "$build_system" --product SwadarshanChakra

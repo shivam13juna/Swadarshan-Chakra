@@ -79,6 +79,7 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BINARY_DIR/SwadarshanChakra" "$APP_DIR/Contents/MacOS/SwadarshanChakra"
 ditto "$BINARY_DIR/SwadarshanChakra_SwadarshanChakra.bundle" \
       "$APP_DIR/Contents/Resources/SwadarshanChakra_SwadarshanChakra.bundle"
+python3 scripts/package-auth.py "$APP_DIR/Contents/Resources/SwadarshanChakra_SwadarshanChakra.bundle/Auth.json"
 cp packaging/Info.plist "$APP_DIR/Contents/Info.plist"
 
 ICON_DIR="$PROJECT_DIR/.build/AppIcon.iconset"
