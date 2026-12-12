@@ -21,6 +21,13 @@ final class SessionModel: NSObject, ObservableObject {
     @Published var showsCountdownBar: Bool {
         didSet { defaults.set(showsCountdownBar, forKey: "showsCountdownBar") }
     }
+    /// Presentation only: pausing always reveals controls, and a new practice starts with them visible.
+    @Published private(set) var showsPracticeUI = true
+    var practiceUIVisible: Bool { showsPracticeUI || engine.phase != .running }
+    func togglePracticeUI(isRepeat: Bool = false) {
+        guard engine.phase == .running, !isRepeat else { return }
+        showsPracticeUI.toggle()
+    }
     /// Whether any of the meditation window is on screen. Decorative motion runs only while it is.
     @Published var windowVisible = false
     /// Every practice kept on this Mac, and what it says.
@@ -403,6 +410,7 @@ final class SessionModel: NSObject, ObservableObject {
     }
 
     private func startPractice() {
+        showsPracticeUI = true
         practice = PracticeTime(clock()).map { (UUID().uuidString, $0) }
         savedState = nil
     }

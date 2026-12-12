@@ -3,7 +3,7 @@ import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signI
   getRedirectResult, signOut, deleteUser, reauthenticateWithPopup } from "firebase/auth";
 import { initializeFirestore, memoryLocalCache, doc, collection, getDocFromServer,
   runTransaction, serverTimestamp, onSnapshot, getDocsFromServer, writeBatch } from "firebase/firestore";
-import { PracticeHistory, recordFromJSON, overlap, recordJSON } from "./history.js";
+import { PracticeHistory, HistoryText, recordFromJSON, overlap, recordJSON } from "./history.js";
 import { AccountStorage, blankProfile, changeProfile, acceptRemote, profileHistory, documentKey } from "./sync-state.js";
 
 function withoutTimestamp(data) { const { updatedAt, ...op } = data; return op; }
@@ -29,6 +29,8 @@ export async function startAccount(config, hooks, configureClients = () => {}) {
   let status = "Practice stays on this device until you sign in.", busy = false, receivedServer = false;
   let deferred = undefined;
   let migrationShown = false;
+  let settingsOpen = false;
+  const migrationChoices = new Map();
   const channel = new BroadcastChannel("chakra-account-changes");
   const button = document.getElementById("account-button");
   const dialog = document.getElementById("account-dialog");
@@ -37,63 +39,106 @@ export async function startAccount(config, hooks, configureClients = () => {}) {
 
   function show() {
     button.textContent = user ? (status === "Synced" ? "Synced · Account" : pendingCount(profile) ? "Syncing practice" : "Your account") : "Sign in to sync";
+    const focusKey = body.contains(document.activeElement) ? document.activeElement.dataset.accountFocus : null;
+    const listScroll = body.querySelector(".account-history-choices")?.scrollTop ?? 0;
     body.replaceChildren();
-    const add = (tag, text, className = "") => {
-      const node = document.createElement(tag); node.textContent = text; node.className = className; body.append(node); return node;
+    dialog.classList.toggle("account-welcome", !user);
+    dialog.setAttribute("aria-labelledby", "account-title");
+    const add = (tag, text, className = "", parent = body) => {
+      const node = document.createElement(tag); node.textContent = text; node.className = className; parent.append(node); return node;
     };
-    add("h2", user?.email ?? "Keep your practice together", "setup-title");
-    add("p", status, "account-status").setAttribute("role", "status");
-    const action = (label, work, className = "quiet-button") => {
-      const b = add("button", label, className); b.type = "button"; b.disabled = busy || !hooks.canChange();
+    const action = (label, work, className = "quiet-button", parent = body) => {
+      const b = add("button", label, className, parent); b.type = "button"; b.disabled = busy || !hooks.canChange();
+      b.dataset.accountFocus = label;
       if (className === "google-button") {
         const img = document.createElement("img"); img.src = "images/google-sign-in.png"; img.alt = "Sign in with Google";
         b.replaceChildren(img); b.setAttribute("aria-label", label);
       }
       b.addEventListener("click", () => run(work)); return b;
     };
+    const close = add("button", "×", "account-close");
+    close.type = "button"; close.setAttribute("aria-label", "Close account"); close.dataset.accountFocus = "close";
+    close.addEventListener("click", () => dialog.close());
+    const header = add("header", "", "account-heading");
+    const mark = add("img", "", "account-mark", header); mark.src = "images/icon.png"; mark.alt = "";
+    const heading = add("div", "", "account-heading-text", header);
+    add("h2", user ? "Your account" : "Keep your practice together", "setup-title", heading).id = "account-title";
+    if (user) add("p", user.email, "account-email", heading);
+    const notice = add("p", busy && !user ? "Continue in your browser to sign in…" : status, "account-status");
+    notice.setAttribute("role", "status");
+    notice.classList.toggle("is-synced", !!user && status === "Synced");
+    notice.hidden = !user && !busy && ["Practice stays on this device until you sign in.", "Signed out. Guest practice stays on this device."].includes(status);
     if (!user) {
-      add("p", "Sign in with Google to sync practice history between your Mac and this website. Guest practice stays local. No Analytics or advertising tracking is added.");
-      action("Sign in with Google", () => signInWithPopup(auth, provider), "google-button");
-      action("Continue in this tab", () => signInWithRedirect(auth, provider));
+      add("p", "Bring your practice history with you, from your Mac to the web.", "account-intro");
+      const actions = add("div", "", "account-sign-in");
+      action("Sign in with Google", () => signInWithPopup(auth, provider), "google-button", actions).autofocus = true;
+      action("Continue in this tab", () => signInWithRedirect(auth, provider), "account-text-button", actions);
+      add("p", "You choose which existing practices to sync.", "account-footnote");
     } else {
-      if (!profile?.migration && receivedServer) {
-        const guest = hooks.guest();
-        add("p", "Add this device’s existing practices to this account? A recovery backup is downloaded first. Overlapping practices are left unchecked for you to review; matching IDs keep the cloud copy.");
+      const guest = hooks.guest();
+      const candidates = guest.records.filter(r => !profile?.documents[documentKey(r.id)]);
+      if (!profile?.migration && receivedServer && candidates.length) {
+        const section = add("section", "", "account-migration");
+        add("h3", "Add your existing practice", "account-section-title", section);
+        add("p", "Choose what to bring from this device. A backup is downloaded first.", "account-description", section);
+        const selection = add("p", "", "account-selection-count", section);
+        const list = add("div", "", "account-history-choices", section);
         const choices = new Map();
-        const list = add("div", "", "account-history-choices");
         const current = profileHistory(profile);
-        for (const r of guest.records) {
-          if (profile.documents[documentKey(r.id)]) continue;
+        for (const r of candidates) {
           const possibleDuplicate = current.records.some(kept => overlap(kept, r) > 60);
-          const label = document.createElement("label"), input = document.createElement("input");
-          input.type = "checkbox"; input.checked = !possibleDuplicate; label.append(input);
-          label.append(document.createTextNode(`${r.start.slice(0, 16).replace("T", " ")} · ${r.cycles} cycles${possibleDuplicate ? " · possible duplicate" : ""}`));
-          list.append(label); choices.set(r.id, input);
+          const label = add("label", "", "account-practice", list), input = document.createElement("input");
+          // Preserve explicit choices; newly discovered overlaps still default to unchecked.
+          input.type = "checkbox"; input.checked = migrationChoices.get(r.id) ?? !possibleDuplicate; input.disabled = busy;
+          choices.set(r.id, input);
+          input.dataset.accountFocus = `practice-${documentKey(r.id)}`; label.append(input);
+          const time = r.time;
+          const detail = add("span", "", "account-practice-detail", label);
+          add("span", HistoryText.date(time.dayNumber), "account-practice-date", detail);
+          add("span", `${HistoryText.time(time.hour, time.minute)} · ${HistoryText.minutes(r.seconds)}${possibleDuplicate ? " · possible duplicate" : ""}`, "account-practice-time", detail);
+          add("span", HistoryText.count(r.cycles, "cycle"), "account-practice-cycles", label);
+          input.addEventListener("change", () => { migrationChoices.set(r.id, input.checked); updateSelection(); });
         }
-        action("Add selected practices", async () => {
+        list.scrollTop = listScroll;
+        const addSelected = action("Add selected practices", async () => {
           download(guest.document(), "Swadarshan Chakra before sync.json");
-          await change(history => guest.records.filter(r => choices.get(r.id)?.checked).forEach(r => history.upsert(r)));
+          await change(history => candidates.filter(r => choices.get(r.id)?.checked).forEach(r => history.upsert(r)));
           await decision("added");
-        }, "gold-button");
-        action("Keep guest history on this device", () => decision("kept"));
+        }, "gold-button", section);
+        const updateSelection = () => {
+          const count = candidates.filter(r => choices.get(r.id)?.checked).length;
+          selection.textContent = `${count} of ${HistoryText.count(candidates.length, "practice")} selected`;
+          addSelected.disabled = busy || !hooks.canChange() || count === 0;
+        };
+        updateSelection();
+        action("Keep guest history on this device", () => decision("kept"), "account-text-button", section);
+      } else {
+        add("p", "Your practice history stays in sync across your devices.", "account-description");
       }
       if (Object.keys(profile?.conflicts ?? {}).length) {
-        add("p", "Some local copies differ from the cloud history. They have been kept separately for review.");
+        add("p", "Some practices need a review. Your local copies have been kept.", "account-description");
         action("Export local copies for review", () => download(new PracticeHistory(Object.values(profile.conflicts)
           .map(op => recordFromJSON(op.record)).filter(Boolean)).document(), "Swadarshan Chakra copies for review.json"));
       }
-      action("Sign in again", () => signInWithPopup(auth, provider), "google-button");
-      action("Sync now", () => connect(user, false));
-      action("Export history", () => download(profileHistory(profile).document(), "Swadarshan Chakra backup.json"));
-      action("Sign out", async () => { await signOut(auth); });
-      action("Sign out and remove this account’s local cache", async () => {
+      const tools = add("div", "", "account-tools");
+      action("Sync now", () => connect(user, false), "quiet-button", tools);
+      action("Sign out", async () => { await signOut(auth); }, "account-text-button", tools);
+      const settings = add("details", "", "account-settings"); settings.open = settingsOpen;
+      const summary = add("summary", "Account settings", "", settings); summary.dataset.accountFocus = "settings";
+      settings.addEventListener("toggle", () => { if (settings.isConnected) settingsOpen = settings.open; });
+      const settingsBody = add("div", "", "account-settings-body", settings);
+      action("Sign in again", () => signInWithPopup(auth, provider), "account-text-button", settingsBody);
+      action("Export history", () => download(profileHistory(profile).document(), "Swadarshan Chakra backup.json"), "account-text-button", settingsBody);
+      action("Remove this device’s saved copy", async () => {
         if (!confirm(pendingCount(profile) ? "This removes unsynced practices from this browser. Export a backup first. Continue?" : "Remove this account’s cached history from this browser?")) return;
         const uid = user.uid;
         await signOut(auth); await storage.remove(uid);
-      });
-      action("Delete account and cloud history", removeAccount);
+      }, "account-text-button", settingsBody);
+      add("p", "Removing the saved copy signs you out. Your cloud history is kept.", "account-footnote", settingsBody);
+      action("Delete account and cloud history", removeAccount, "account-text-button account-destructive", settingsBody);
     }
-    action("Close", () => dialog.close());
+    if (focusKey && dialog.open) [...body.querySelectorAll("[data-account-focus]")]
+      .find(node => node.dataset.accountFocus === focusKey)?.focus({ preventScroll: true });
   }
 
   async function run(work) {
@@ -122,6 +167,7 @@ export async function startAccount(config, hooks, configureClients = () => {}) {
   }
   async function connect(next, switchProfile = true) {
     if (switchProfile) {
+      if (user?.uid !== next?.uid) { migrationChoices.clear(); settingsOpen = false; }
       lock("profile", true);
       generation += 1; detach?.(); detachRoot?.(); detach = null; detachRoot = null; receivedServer = false; deleted = false;
       migrationShown = false;

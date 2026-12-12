@@ -29,6 +29,7 @@ struct CycleIntroductionView: View {
                     Text("Cycle \(model.engine.currentCycle)")
                         .font(.system(size: compact ? 46 : 60, weight: .regular, design: .serif))
                         .foregroundColor(Palette.ivory)
+                        .practiceOverlay(visible: model.practiceUIVisible)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(model.cycleTitle)
@@ -53,12 +54,16 @@ struct CycleIntroductionView: View {
                     Spacer()
                     HStack {
                         Spacer()
-                        CycleEndControl(model: model, engine: model.engine)
+                        VStack(alignment: .trailing, spacing: 12) {
+                            CycleEndControl(model: model, engine: model.engine)
+                            Shortcut(key: "S", action: "Hide UI", color: Palette.muted).allowsHitTesting(false)
+                        }
                     }
                 }
                 .padding(.horizontal, padding)
                 .padding(.top, max(padding, topInset + 12))
                 .padding(.bottom, padding)
+                .practiceOverlay(visible: model.practiceUIVisible)
             }
         }
         .onAppear {

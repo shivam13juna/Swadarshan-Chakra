@@ -3,71 +3,216 @@ import MeditationCore
 
 struct AccountButton: View {
     @ObservedObject var account: AccountController
+    let image: NSImage
     var body: some View {
         Button(account.email == nil ? "Sign in to sync" : "Your account") { account.showing = true }
             .buttonStyle(QuietButtonStyle())
-            .sheet(isPresented: $account.showing) { AccountView(account: account) }
+            .sheet(isPresented: $account.showing) { AccountView(account: account, image: image) }
     }
 }
 
 private struct AccountView: View {
     @ObservedObject var account: AccountController
+    let image: NSImage
     @State private var selected: Set<String> = []
     @State private var confirmsDeletion = false
     @State private var confirmsCacheRemoval = false
+    private var candidates: [PracticeRecord] {
+        account.guest.records.filter { account.state?.documents[PracticeOperation.key($0.id)] == nil }
+    }
+    private var overlaps: Set<String> {
+        Set(candidates.filter { record in
+            account.state?.history.records.contains { $0.overlap(with: record) > 60 } == true
+        }.map(\.id))
+    }
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text(account.email ?? "Keep your practice together").font(.title2)
-                Text(account.status).foregroundColor(Palette.gold).accessibilityAddTraits(.updatesFrequently)
-                if account.email == nil {
-                    Text("Sign in with Google to sync practice history between your Mac and the website. Guest practice stays local. No Analytics or advertising tracking is added.")
-                    Button(action: account.signIn) {
-                        if let url = ArtworkLibrary.resourceBundle.url(forResource: "google-sign-in", withExtension: "png", subdirectory: "SignIn"), let image = NSImage(contentsOf: url) {
-                            Image(nsImage: image).resizable().scaledToFit().frame(height: 40)
-                        } else { Text("Sign in with Google") }
-                    }.buttonStyle(.plain).accessibilityLabel("Sign in with Google").disabled(!account.canChange)
-                } else {
-                    if account.state?.migration == nil && account.receivedServer {
-                        Text("Add this Mac’s existing practices? A recovery backup is saved first. Possible duplicates are left unchecked for review; matching IDs keep the cloud copy.")
-                        ForEach(account.guest.records.filter { account.state?.documents[PracticeOperation.key($0.id)] == nil }, id: \.id) { record in
-                            let overlaps = account.state?.history.records.contains { $0.overlap(with: record) > 60 } == true
-                            Toggle("\(record.start.text.prefix(16)) · \(record.cycles) cycles\(overlaps ? " · possible duplicate" : "")", isOn: Binding(
-                                get: { selected.contains(record.id) }, set: { value in if value { selected.insert(record.id) } else { selected.remove(record.id) } }))
-                        }
-                        Button("Add selected practices") { account.attachGuest(ids: selected) }.disabled(!account.canChange)
-                        Button("Keep guest history on this Mac", action: account.keepGuest).disabled(!account.canChange)
-                    }
-                    if !account.conflicts.isEmpty {
-                        Text("Some local copies differ from cloud history. They are kept separately for review.")
-                        Button("Export local copies for review", action: account.exportConflicts)
-                    }
-                    Button("Sync now", action: account.syncNow).disabled(account.busy)
-                    Button("Sign in again", action: account.signIn).disabled(!account.canChange)
-                    Button("Sign out") { account.signOut() }.disabled(!account.canChange)
-                    Button("Sign out and remove this account’s local cache") { confirmsCacheRemoval = true }.disabled(!account.canChange)
-                    Button("Delete account and cloud history", role: .destructive) { confirmsDeletion = true }.disabled(!account.canChange)
-                }
-                if account.busy { Button("Cancel browser sign-in", action: account.cancelSignIn) }
-                Button("Close") { account.showing = false }.keyboardShortcut(.cancelAction)
-            }.padding(28).frame(width: 510, alignment: .leading)
-        }
-        .frame(maxHeight: 600).background(Palette.background)
-        .onChange(of: account.receivedServer) { _ in selectNonOverlaps() }
+        AccountPanel(data: AccountPanelData(email: account.email, status: account.status, busy: account.busy,
+            canChange: account.canChange, needsMigration: account.state?.migration == nil && account.receivedServer,
+            practices: candidates, overlaps: overlaps, hasConflicts: !account.conflicts.isEmpty),
+            image: image, selected: $selected, action: perform)
+        .onChange(of: account.receivedServer) { ready in if ready { selectNonOverlaps() } }
         .onAppear { selectNonOverlaps() }
         .alert("Delete account and cloud history?", isPresented: $confirmsDeletion) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive, action: account.deleteAccount)
         } message: { Text("Export a backup from Your journey first. This removes cloud history and this Mac’s account cache. Old devices cannot upload history again. Offline devices and backups may retain copies. Guest history is kept.") }
-        .alert("Remove this account’s local cache?", isPresented: $confirmsCacheRemoval) {
+        .alert("Remove the saved copy on this Mac?", isPresented: $confirmsCacheRemoval) {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { account.signOut(removeCache: true) }
-        } message: { Text(account.pendingCount > 0 ? "Unsynced practices will be lost. Export a backup first." : "Cloud history and guest history are kept.") }
+        } message: { Text(account.pendingCount > 0 ? "Unsynced practices will be lost. Export a backup first." : "This signs you out. Cloud history and guest history are kept.") }
     }
-    private func selectNonOverlaps() {
-        selected = Set(account.guest.records.filter { record in
-            account.state?.documents[PracticeOperation.key(record.id)] == nil
-                && account.state?.history.records.contains { $0.overlap(with: record) > 60 } != true
-        }.map(\.id))
+    private func selectNonOverlaps() { selected = Set(candidates.map(\.id)).subtracting(overlaps) }
+    private func perform(_ action: AccountPanelAction) {
+        switch action {
+        case .signIn: account.signIn()
+        case .cancelSignIn: account.cancelSignIn()
+        case .addSelected: account.attachGuest(ids: selected)
+        case .keepGuest: account.keepGuest()
+        case .sync: account.syncNow()
+        case .exportConflicts: account.exportConflicts()
+        case .signOut: account.signOut()
+        case .removeCopy: confirmsCacheRemoval = true
+        case .delete: confirmsDeletion = true
+        case .close: account.showing = false
+        }
     }
+}
+
+/// Presentation data lets captures render account screens without opening a real account.
+struct AccountPanelData {
+    var email: String? = nil
+    var status = "Practice stays on this Mac until you sign in."
+    var busy = false
+    var canChange = true
+    var needsMigration = false
+    var practices: [PracticeRecord] = []
+    var overlaps: Set<String> = []
+    var hasConflicts = false
+}
+enum AccountPanelAction { case signIn, cancelSignIn, addSelected, keepGuest, sync, exportConflicts, signOut, removeCopy, delete, close }
+
+struct AccountPanel: View {
+    let data: AccountPanelData
+    let image: NSImage
+    @Binding var selected: Set<String>
+    var initiallyExpanded = false
+    let action: (AccountPanelAction) -> Void
+    @State private var settingsExpanded = false
+    private var migrating: Bool { data.needsMigration && !data.practices.isEmpty }
+    private var selectedCount: Int { data.practices.filter { selected.contains($0.id) }.count }
+    private var panelHeight: CGFloat {
+        let desired: CGFloat = data.email == nil ? 406 : migrating ? 468 + min(198, CGFloat(data.practices.count) * 66) : settingsExpanded ? 520 : 316
+        return min(desired + (data.hasConflicts ? 60 : 0), (NSScreen.main?.visibleFrame.height ?? 900) - 100)
+    }
+    private var guestNotice: Bool {
+        data.busy || !["Practice stays on this Mac until you sign in.", "Signed out. Guest history stays on this Mac."].contains(data.status)
+    }
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if data.email == nil { welcome }
+            else {
+                VStack(spacing: 0) {
+                    accountHeading.padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 20)
+                    Divider().overlay(Palette.gold.opacity(0.12))
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            if migrating { migration }
+                            else { Text("Your practice history stays in sync across your devices.").foregroundColor(Palette.muted).lineSpacing(4) }
+                            if data.hasConflicts {
+                                Text("Some practices need a review. Your local copies have been kept.").foregroundColor(Palette.muted)
+                                textButton("Export local copies for review", .exportConflicts)
+                            }
+                            HStack {
+                                Button("Sync now") { action(.sync) }.buttonStyle(QuietButtonStyle()).disabled(!data.canChange)
+                                Spacer()
+                                textButton("Sign out", .signOut)
+                            }.padding(.top, 4)
+                            settings
+                            if data.busy { textButton("Cancel browser sign-in", .cancelSignIn, availableWhileBusy: true) }
+                        }.padding(.horizontal, 28).padding(.vertical, 20)
+                    }
+                }
+            }
+            Button { action(.close) } label: {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).foregroundColor(Palette.muted)
+                    .frame(width: 32, height: 32).contentShape(Circle())
+            }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close account").help("Close account").padding(10)
+        }
+        .font(.system(size: 13)).foregroundColor(Palette.ivory)
+        .frame(width: 480, height: panelHeight).background(Palette.panel)
+        .tint(Palette.gold).accentColor(Palette.gold).preferredColorScheme(.dark)
+        .onAppear { settingsExpanded = initiallyExpanded }
+    }
+    private var welcome: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+                BrandMark(image: image).frame(width: 56, height: 56).background(BrandHalo(size: 40))
+                Text("Keep your practice together").font(.system(size: 27, design: .serif))
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                Text("Bring your practice history with you, from your Mac to the web.")
+                    .font(.system(size: 14)).foregroundColor(Palette.muted).multilineTextAlignment(.center).lineSpacing(4).frame(maxWidth: 300)
+                if guestNotice {
+                    Text(data.busy ? "Continue in your browser to sign in…" : data.status)
+                        .font(.system(size: 12)).foregroundColor(Palette.gold).multilineTextAlignment(.center).accessibilityAddTraits(.updatesFrequently)
+                }
+                Button { action(.signIn) } label: {
+                    if let image = Self.googleImage { Image(nsImage: image).resizable().scaledToFit().frame(height: 40) }
+                    else { Text("Sign in with Google") }
+                }.buttonStyle(.plain).keyboardShortcut(.defaultAction).accessibilityLabel("Sign in with Google").disabled(!data.canChange).padding(.vertical, 4)
+                if data.busy { textButton("Cancel browser sign-in", .cancelSignIn, availableWhileBusy: true) }
+                Divider().overlay(Palette.gold.opacity(0.12))
+                Text("You choose which existing practices to sync.").font(.system(size: 11)).foregroundColor(Palette.muted)
+            }.frame(maxWidth: .infinity).padding(.horizontal, 36).padding(.top, 36).padding(.bottom, 24)
+        }
+    }
+    private var accountHeading: some View {
+        HStack(alignment: .top, spacing: 16) {
+            BrandMark(image: image).frame(width: 44, height: 44).background(BrandHalo(size: 30))
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Your account").font(.system(size: 27, design: .serif))
+                Text(data.email ?? "").font(.system(size: 12)).foregroundColor(Palette.muted).textSelection(.enabled)
+                if data.status == "Synced" {
+                    Label("Synced", systemImage: "checkmark.circle").font(.system(size: 11)).foregroundColor(Palette.gold)
+                        .padding(.horizontal, 9).padding(.vertical, 5).background(Palette.gold.opacity(0.08), in: Capsule()).padding(.top, 4)
+                } else {
+                    Text(data.status).font(.system(size: 12)).foregroundColor(Palette.gold)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            Spacer(minLength: 0)
+        }.padding(.trailing, 14)
+    }
+    private var migration: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add your existing practice").font(.system(size: 21, design: .serif))
+            Text("Choose what to bring from this Mac. A backup is saved first.").foregroundColor(Palette.muted).lineSpacing(3)
+            Text("\(selectedCount) of \(HistoryText.count(data.practices.count, "practice")) selected").font(.system(size: 11)).foregroundColor(Palette.muted)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(data.practices, id: \.id) { record in
+                        Toggle(isOn: Binding(get: { selected.contains(record.id) }, set: { value in
+                            if value { selected.insert(record.id) } else { selected.remove(record.id) }
+                        })) {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(HistoryText.date(record.start.dayNumber)).font(.system(size: 13))
+                                    Text("\(HistoryText.time(hour: record.start.hour, minute: record.start.minute)) · \(HistoryText.minutes(record.seconds))\(data.overlaps.contains(record.id) ? " · possible duplicate" : "")")
+                                        .font(.system(size: 11)).foregroundColor(Palette.muted)
+                                }
+                                Spacer(minLength: 0)
+                                Text(HistoryText.count(record.cycles, "cycle")).font(.system(size: 12)).foregroundColor(Palette.cycles)
+                            }.padding(.leading, 6)
+                        }.toggleStyle(.checkbox).disabled(!data.canChange).padding(12)
+                        if record.id != data.practices.last?.id { Divider().overlay(Palette.ivory.opacity(0.04)) }
+                    }
+                }
+            }.frame(height: min(198, CGFloat(data.practices.count) * 66))
+                .background(Palette.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.ivory.opacity(0.09), lineWidth: 1))
+            Button { action(.addSelected) } label: { Text("Add selected practices").frame(maxWidth: .infinity) }
+                .buttonStyle(GoldButtonStyle()).disabled(!data.canChange || selectedCount == 0)
+            HStack { Spacer(); textButton("Keep guest history on this Mac", .keepGuest); Spacer() }
+        }
+    }
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Divider().overlay(Palette.ivory.opacity(0.05))
+            DisclosureGroup(isExpanded: $settingsExpanded) {
+                VStack(alignment: .leading, spacing: 12) {
+                    textButton("Sign in again", .signIn)
+                    textButton("Remove this Mac’s saved copy", .removeCopy)
+                    Text("Removing the saved copy signs you out. Your cloud history is kept.").font(.system(size: 11)).foregroundColor(Palette.muted).lineSpacing(3)
+                    textButton("Delete account and cloud history", .delete, color: Palette.error).padding(.top, 4)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 16)
+            } label: { Text("Account settings").font(.system(size: 12)).foregroundColor(Palette.muted) }
+        }
+    }
+    private func textButton(_ title: String, _ target: AccountPanelAction, color: Color = Palette.muted, availableWhileBusy: Bool = false) -> some View {
+        Button(title) { action(target) }.buttonStyle(.plain).font(.system(size: 12)).foregroundColor(color)
+            .padding(.vertical, 4).disabled(!availableWhileBusy && !data.canChange)
+    }
+    @MainActor private static let googleImage: NSImage? = {
+        guard let url = ArtworkLibrary.resourceBundle.url(forResource: "google-sign-in", withExtension: "png", subdirectory: "SignIn") else { return nil }
+        return NSImage(contentsOf: url)
+    }()
 }

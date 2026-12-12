@@ -359,7 +359,7 @@
 
     <!-- The card that opens every cycle (CycleIntroductionView) -->
     <section id="cycle-card" class="view cycle-card" aria-labelledby="cycle-card-title">
-      <div class="corner-bar">
+      <div class="corner-bar" data-practice-ui>
         <div class="counters"><p id="card-cycle-counter" class="capsule"></p></div>
         <button type="button" class="artwork-button icon-button" data-action="fullscreen" aria-label="Enter full screen" title="Full screen (F)">
           <svg class="icon icon-enter" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
@@ -368,17 +368,18 @@
       </div>
       <div class="cycle-card-center">
         <span class="cycle-mark" aria-hidden="true"><img id="cycle-chakra" class="cycle-chakra" src="images/chakra.webp" width="1254" height="1254" alt=""></span>
-        <h2 id="cycle-card-title" class="cycle-card-title">Cycle 1</h2>
+        <h2 id="cycle-card-title" class="cycle-card-title" data-practice-ui>Cycle 1</h2>
       </div>
-      <div class="cycle-end-control card-cycle-end" data-cycle-end>
+      <div class="cycle-end-control card-cycle-end" data-practice-ui data-cycle-end>
         <button type="button" class="artwork-button" data-action="end-after-cycle">End after this cycle</button>
         <div class="cycle-end-pending" hidden><span class="cycle-end-label"></span><button type="button" class="artwork-button" data-action="cancel-cycle-end" aria-label="Cancel scheduled end">Cancel</button></div>
       </div>
+      <p class="practice-ui-hint shortcut light" data-practice-ui><kbd>S</kbd><span>Hide UI</span></p>
     </section>
 
     <!-- The card between two steps: the cycle of ages, its hand turning to the next step (DialCardView) -->
     <section id="dial-card" class="view dial-card" aria-label="Between steps">
-      <div class="corner-bar">
+      <div class="corner-bar" data-practice-ui>
         <div class="counters"><p id="dial-cycle-counter" class="capsule"></p></div>
         <button type="button" class="artwork-button icon-button" data-action="fullscreen" aria-label="Enter full screen" title="Full screen (F)">
           <svg class="icon icon-enter" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
@@ -389,19 +390,20 @@
         <img class="yuga-dial-face" src="images/yuga-chakra.webp" width="1254" height="1254" alt="">
         <img id="yuga-dial-hand" class="yuga-dial-hand" src="images/hour-hand.webp" width="181" height="543" alt="">
       </div>
-      <div class="cycle-end-control card-cycle-end" data-cycle-end>
+      <div class="cycle-end-control card-cycle-end" data-practice-ui data-cycle-end>
         <button type="button" class="artwork-button" data-action="end-after-cycle">End after this cycle</button>
         <div class="cycle-end-pending" hidden><span class="cycle-end-label"></span><button type="button" class="artwork-button" data-action="cancel-cycle-end" aria-label="Cancel scheduled end">Cancel</button></div>
       </div>
+      <p class="practice-ui-hint shortcut light" data-practice-ui><kbd>S</kbd><span>Hide UI</span></p>
     </section>
 
     <!-- One form, filling the screen (FullScreenStageView) -->
     <section id="stage" class="view stage" aria-label="Practice">
       <div id="stage-art" class="stage-art" role="img"></div>
-      <div class="stage-shade stage-shade-top" aria-hidden="true"></div>
-      <div class="stage-shade stage-shade-bottom" aria-hidden="true"></div>
-      <div class="stage-overlay">
-        <div class="corner-bar">
+      <div class="stage-shade stage-shade-top" data-practice-ui aria-hidden="true"></div>
+      <div class="stage-shade stage-shade-bottom" data-practice-ui aria-hidden="true"></div>
+      <div class="stage-overlay" data-practice-ui>
+        <div class="corner-bar" data-practice-ui>
           <div class="counters">
             <p id="stage-cycle-counter" class="capsule"></p>
             <p id="step-counter" class="capsule">
@@ -465,7 +467,8 @@
           </div>
         </div>
       </div>
-      <div id="step-meter" class="step-meter" aria-hidden="true"><div id="step-meter-fill" class="step-meter-fill"></div></div>
+      <div id="step-meter" class="step-meter" data-practice-ui aria-hidden="true"><div id="step-meter-fill" class="step-meter-fill"></div></div>
+      <p class="practice-ui-hint shortcut light" data-practice-ui><kbd>S</kbd><span>Hide UI</span></p>
     </section>
 
     <!-- Restart or end (ConfirmationOverlay) -->

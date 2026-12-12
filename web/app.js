@@ -61,6 +61,7 @@ const model = {
   opensInFullScreen: storage.read("opensInFullScreen") !== "false",
   /// Whether each step shows the countdown bar along its bottom edge. Freestyle has no countdown to show.
   showsCountdownBar: storage.read("showsCountdownBar") !== "false",
+  showsPracticeUI: true,
   /// What the last export or import did, shown with the journey's backup buttons.
   backupMessage: null,
 };
@@ -120,6 +121,7 @@ let savedState = null;
 let finishedPracticeId = null;
 
 function startPractice() {
+  model.showsPracticeUI = true;
   const id = window.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
   practice = { id, start: practiceTimeAt(new Date()) };
   savedState = null;
@@ -680,7 +682,15 @@ function render() {
   renderStepZones();
   renderCycleEnd();
   renderConfirmation();
+  renderPracticeUI();
   showView(target);
+}
+
+function renderPracticeUI() {
+  const hidden = engine.phase === "running" && !model.showsPracticeUI;
+  app.classList.toggle("practice-ui-hidden", hidden);
+  for (const overlay of document.querySelectorAll("[data-practice-ui]")) overlay.inert = hidden;
+  for (const hint of document.querySelectorAll(".practice-ui-hint")) hint.hidden = engine.phase !== "running";
 }
 
 function showView(target) {
@@ -1726,7 +1736,11 @@ document.addEventListener("keydown", (event) => {
 
   if (modified || event.repeat || isTextField(target)) return;
   const key = event.key.toLowerCase();
-  if (key === "f" && fullScreenSupported) {
+  if ((key === "s" || (event.code === "KeyS" && !/^[\x20-\x7e]+$/.test(event.key))) && engine.phase === "running") {
+    event.preventDefault();
+    model.showsPracticeUI = !model.showsPracticeUI;
+    render();
+  } else if (key === "f" && fullScreenSupported) {
     event.preventDefault();
     if (isFullScreen()) exitFullScreen(); else enterFullScreen();
   } else if (key === "j" && (engine.phase === "ready" || engine.phase === "complete")) {

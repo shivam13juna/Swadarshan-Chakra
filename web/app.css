@@ -1861,13 +1861,67 @@ button { cursor: pointer; }
 }
 
 /* Account controls stay in the overview, away from an active practice. */
-.account-dialog { max-width: min(540px, calc(100vw - 32px)); }
-#account-body { display: flex; flex-direction: column; gap: 14px; }
+.practice-ui-hint { position: absolute; right: var(--edge); bottom: 12px; z-index: 2; color: rgba(255, 255, 255, 0.7); pointer-events: none; }
+#app[data-phase="running"] .stage-overlay { padding-bottom: max(42px, var(--edge), env(safe-area-inset-bottom)); }
+.card-cycle-end { bottom: max(42px, var(--edge), env(safe-area-inset-bottom)); }
+.practice-ui-hidden [data-practice-ui] { visibility: hidden; pointer-events: none; }
+@media (hover: none) and (pointer: coarse) { .practice-ui-hint { display: none; } }
+
+.account-dialog { width: min(480px, calc(100vw - 32px)); padding: 30px; border-color: rgba(217, 184, 117, 0.22); border-radius: 20px; }
+#account-body { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 #account-body p { margin: 0; line-height: 1.55; }
-.account-status { color: var(--gold); }
-.account-history-choices { max-height: 200px; overflow: auto; display: grid; gap: 12px; }
-.account-history-choices label { display: flex; align-items: center; gap: 10px; }
-.google-button { background: #fff; color: #1f1f1f; font: 500 14px system-ui, sans-serif; border: 1px solid #747775; border-radius: 4px; padding: 12px 20px; cursor: pointer; }
+.account-close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 25px; font-weight: 300; line-height: 1; }
+.account-close:hover { color: var(--ivory); background: rgba(245, 237, 217, 0.06); }
+.account-heading { display: flex; align-items: center; gap: 16px; padding-right: 22px; }
+.account-heading-text { min-width: 0; }
+.account-dialog .setup-title { margin: 0; font-size: 27px; line-height: 1.18; font-weight: 400; text-wrap: balance; }
+.account-mark { flex: none; width: 44px; height: 44px; object-fit: contain; filter: drop-shadow(0 0 14px rgba(217, 184, 117, 0.22)); }
+#account-body .account-email { margin-top: 5px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.account-status { align-self: flex-start; color: var(--gold); font-size: 12px; }
+.account-status.is-synced { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 20px; background: rgba(217, 184, 117, 0.08); }
+.account-status.is-synced::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--gold); }
+.account-description { color: var(--muted); font-size: 13px; }
+.account-migration { display: flex; flex-direction: column; gap: 12px; }
+.account-section-title { margin: 0; color: var(--ivory); font-family: var(--serif); font-size: 21px; font-weight: 400; }
+.account-selection-count { color: var(--muted); font-size: 11px; }
+.account-history-choices { max-height: 224px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid rgba(245, 237, 217, 0.09); border-radius: 12px; background: rgba(7, 10, 21, 0.45); scrollbar-width: thin; scrollbar-color: rgba(217, 184, 117, 0.3) transparent; }
+.account-practice { display: flex; align-items: center; gap: 12px; padding: 12px; cursor: pointer; }
+.account-practice + .account-practice { border-top: 1px solid rgba(245, 237, 217, 0.06); }
+.account-practice:hover { background: rgba(217, 184, 117, 0.035); }
+.account-practice input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--gold); }
+.account-practice-detail { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 4px; }
+.account-practice-date { font-size: 13px; }
+.account-practice-time { font-size: 11px; color: var(--muted); }
+.account-practice-cycles { flex: none; color: var(--cycles); font-size: 12px; font-variant-numeric: tabular-nums; }
+.account-tools { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 18px; border-top: 1px solid rgba(217, 184, 117, 0.14); }
+.account-text-button { align-self: flex-start; padding: 8px 0; border: 0; border-radius: 3px; background: transparent; color: var(--muted); font-size: 12px; line-height: 1.5; text-align: left; }
+.account-text-button:hover { color: var(--ivory); text-decoration: underline; text-underline-offset: 4px; }
+.account-text-button:disabled, .account-dialog .quiet-button:disabled { opacity: 0.4; cursor: default; }
+.account-migration > .account-text-button { align-self: center; text-align: center; }
+.account-settings { border-top: 1px solid rgba(245, 237, 217, 0.08); padding-top: 16px; }
+.account-settings summary { width: fit-content; color: var(--muted); font-size: 12px; cursor: pointer; }
+.account-settings summary:hover { color: var(--ivory); }
+.account-settings-body { display: flex; flex-direction: column; align-items: flex-start; padding-top: 12px; gap: 4px; }
+.account-destructive { color: var(--error); margin-top: 8px; }
+.account-destructive:hover { color: var(--error); }
+.account-footnote { color: var(--muted); font-size: 11px; }
+.account-close:focus-visible, .account-text-button:focus-visible, .account-settings summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+.account-welcome { width: min(420px, calc(100vw - 32px)); padding: 38px 32px 28px; }
+.account-welcome #account-body { align-items: center; gap: 22px; text-align: center; }
+.account-welcome .account-heading { flex-direction: column; gap: 22px; padding: 0 10px; }
+.account-welcome .account-mark { width: 56px; height: 56px; }
+.account-welcome .account-intro { max-width: 30ch; color: var(--muted); font-size: 14px; }
+.account-welcome .account-status { align-self: stretch; }
+.account-sign-in { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0; }
+.account-sign-in .account-text-button { align-self: center; }
+.account-welcome .account-footnote { padding-top: 18px; width: 100%; border-top: 1px solid rgba(217, 184, 117, 0.14); }
 .google-button:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
-.google-button { background: transparent; border: 0; padding: 0; align-self: flex-start; }
+.google-button { background: transparent; border: 0; padding: 0; border-radius: 4px; }
+.google-button:disabled { opacity: 0.45; cursor: default; }
 .google-button img { display: block; width: auto; height: 40px; }
+@media (max-width: 479px) {
+  .account-dialog { padding: 24px 20px; }
+  .account-welcome { padding-top: 34px; }
+  .account-practice { padding: 11px 10px; gap: 10px; }
+  .account-dialog .setup-title { font-size: 25px; }
+}

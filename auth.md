@@ -1,6 +1,8 @@
 # Google sign-in and practice sync
 
-Status: released on 12 December 2026 as version **1.7.0 (build 11)** through [PR #1](https://github.com/shivam13juna/Swadarshan-Chakra/pull/1), merged to `main` at `3304528`. The [live website](https://swadarshan-chakra.web.app) includes account sync, and the [Mac release](https://github.com/shivam13juna/Swadarshan-Chakra/releases/tag/v1.7.0) is published. Real Mac Google sign-in, Keychain restoration in a fresh process, and private Firestore account access passed. The owner added the Web OAuth callback, Google accepts it, and both live website sign-in routes reach Google account selection. The local Mac app is also built in `dist/Swadarshan Chakra.app`.
+Google sign-in and sync first shipped on 12 December 2026 in **1.7.0 (build 11)** through [PR #1](https://github.com/shivam13juna/Swadarshan-Chakra/pull/1), merged to `main` at `3304528`. The [live website](https://swadarshan-chakra.web.app) includes account sync. Real Mac Google sign-in, Keychain restoration in a fresh process, and private Firestore account access passed. The owner added the Web OAuth callback, Google accepts it, and both website sign-in routes reach Google account selection. The local Mac app is built in `dist/Swadarshan Chakra.app`.
+
+Version **1.8.0 (build 12)** refines both account panels: compact Google sign-in, readable dates, a scrollable practice-selection list, a gold Add selected practices action, and secondary controls under Account settings. A web sync refresh now preserves the user's migration choices. The Google button uses the same official image, and popup, redirect, account isolation, migration consent, and deletion behavior remain covered by the account checks. See [VERIFICATION.md](VERIFICATION.md) for the UI and keyboard checks.
 
 ## Infrastructure and cost
 

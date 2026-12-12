@@ -33,16 +33,31 @@ enum PreviewRenderer {
                     ("medium-summary", 1280, 800), ("wide-summary", 2560, 1440), ("steps-summary", 1440, 900),
                     ("menu-bar", 420, 64),
                     ("journey", 1440, 900), ("compact-journey", 1024, 640), ("wide-journey", 2560, 1440),
-                    ("journey-empty", 1440, 900), ("ready-empty", 1440, 900), ("manual-practice", 520, 560)
+                    ("journey-empty", 1440, 900), ("ready-empty", 1440, 900), ("manual-practice", 520, 560),
+                    ("account-welcome", 480, 406), ("account-migration", 480, 666),
+                    ("account-synced", 480, 316), ("account-settings", 480, 520),
+                    ("quiet-running", 1440, 900), ("quiet-cycle-intro", 1440, 900),
+                    ("quiet-between-steps", 1440, 900), ("quiet-paused", 1280, 800)
                 ]
                 // The sample the captures show, as the app would export it: the web version imports it too.
                 try sampleHistory.document(exported: PracticeTime(sampleNow))
                     .write(to: output.appendingPathComponent("sample-backup.json"))
                 for (name, width, height) in scenarios {
-                    let model = makeModel(name)
-                    let root = name == "manual-practice"
-                        ? AnyView(ManualPracticeView(model: model, onSave: { _ in }).frame(width: width, height: height).background(Palette.panel))
-                        : AnyView(MeditationView(model: model, artwork: artwork))
+                    if let index = CommandLine.arguments.firstIndex(of: "--preview-filter"), CommandLine.arguments.indices.contains(index + 1),
+                       !CommandLine.arguments[index + 1].split(separator: ",").contains(where: { name.hasPrefix($0) }) { continue }
+                    let base = name == "quiet-paused" ? "running" : name.hasPrefix("quiet-") ? String(name.dropFirst(6)) : name
+                    let model = makeModel(base)
+                    if name.hasPrefix("quiet-") { model.togglePracticeUI(); if name == "quiet-paused" { model.pause() } }
+                    let root: AnyView
+                    if name.hasPrefix("account-") {
+                        let records = Array(sampleHistory.records.prefix(8))
+                        let data = name == "account-welcome" ? AccountPanelData() : AccountPanelData(email: "alex@example.com", status: "Synced",
+                            needsMigration: name == "account-migration", practices: records)
+                        root = AnyView(AccountPanel(data: data, image: artwork.brandIcon, selected: .constant(Set(records.map(\.id))),
+                            initiallyExpanded: name == "account-settings", action: { _ in }).frame(width: width, height: height).background(Palette.panel))
+                    } else if name == "manual-practice" {
+                        root = AnyView(ManualPracticeView(model: model, onSave: { _ in }).frame(width: width, height: height).background(Palette.panel))
+                    } else { root = AnyView(MeditationView(model: model, artwork: artwork)) }
                     let host: NSView = name == "menu-bar" ? menuBar(artwork: artwork, width: width, height: height)
                                                           : NSHostingView(rootView: root)
                     let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: width, height: height),

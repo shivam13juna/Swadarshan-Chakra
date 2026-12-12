@@ -36,7 +36,7 @@ struct FullScreenStageView: View {
                     Spacer(minLength: 0)
                     LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
                         .frame(height: min(size.height * 0.40, 290))
-                }.allowsHitTesting(false).accessibilityHidden(true)
+                }.allowsHitTesting(false).accessibilityHidden(true).opacity(model.practiceUIVisible ? 1 : 0)
 
                 // Below the controls, the two halves: a click on the right moves on, on the left goes back.
                 StepZones(model: model, engine: engine)
@@ -61,9 +61,10 @@ struct FullScreenStageView: View {
                 .padding(.horizontal, padding)
                 .padding(.top, max(padding, topInset + 12))
                 .padding(.bottom, padding)
+                .practiceOverlay(visible: model.practiceUIVisible)
 
                 // How much of this step's time is left, along the bottom edge, unless turned off in setup.
-                if engine.configuration.isTimed && model.showsCountdownBar {
+                if engine.configuration.isTimed && model.showsCountdownBar && model.practiceUIVisible {
                     StepMeter(engine: engine, moving: model.windowVisible)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
@@ -143,6 +144,7 @@ struct FullScreenStageView: View {
                     Shortcut(key: "Space", action: "Next step", color: .white.opacity(0.85))
                 }
                 .allowsHitTesting(false)
+                Shortcut(key: "S", action: "Hide UI", color: .white.opacity(0.7)).allowsHitTesting(false)
             } else {
                 HStack(spacing: 9) {
                     Button(action: model.resume) { Label("Resume", systemImage: "play.fill") }
@@ -168,6 +170,12 @@ struct FullScreenStageView: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+}
+
+extension View {
+    func practiceOverlay(visible: Bool) -> some View {
+        opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
     }
 }
 

@@ -538,6 +538,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Sheets own Escape, Space and Return while entering practice or managing an account.
         if model.addingPractice || model.accountController?.showing == true { return event }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+        let typed = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if modifiers.isEmpty && (typed == "s" || (event.keyCode == 1 && !typed.allSatisfy(\.isASCII))), model.engine.phase == .running {
+            model.togglePracticeUI(isRepeat: event.isARepeat)
+            return nil
+        }
         if event.keyCode == 53 && modifiers.isEmpty {
             if !event.isARepeat { model.escape() }
             return nil
@@ -653,6 +658,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             probe.history.records.filter { $0.cycles == cycles && $0.planned == planned }.count
         }
         try require(probe.history.isEmpty && !FileManager.default.fileExists(atPath: file.path), "A new history starts empty")
+        let visibility = SessionModel(defaults: UserDefaults(suiteName: suiteName)!, automaticTicks: false, store: .memory())
+        func pressS(isRepeat: Bool = false, modifiers: NSEvent.ModifierFlags = []) {
+            let previous: SessionModel? = model
+            model = visibility
+            defer { model = previous }
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: SessionModel.now, windowNumber: 0, context: nil, characters: "s",
+                charactersIgnoringModifiers: "s", isARepeat: isRepeat, keyCode: 1)!
+            _ = routeKey(event)
+        }
+        pressS()
+        try require(visibility.showsPracticeUI, "S does not hide setup controls")
+        visibility.begin()
+        let transition = visibility.engine.transitionCount
+        let remaining = visibility.engine.remainingSeconds
+        pressS()
+        pressS(isRepeat: true)
+        try require(!visibility.practiceUIVisible && visibility.engine.phase == .running
+                    && visibility.engine.transitionCount == transition && visibility.engine.remainingSeconds == remaining,
+                    "Hiding UI and a held S leave the running timer and cycle unchanged")
+        visibility.nextStage()
+        try require(!visibility.practiceUIVisible, "Hidden UI stays hidden between cards and steps")
+        visibility.pause()
+        try require(visibility.practiceUIVisible && !visibility.showsPracticeUI, "Pause reveals controls without losing the hidden-UI choice")
+        visibility.resume()
+        try require(!visibility.practiceUIVisible, "Resuming returns to the artwork without overlays")
+        pressS()
+        try require(visibility.practiceUIVisible, "Pressing S again restores the UI")
+        pressS()
+        visibility.request(.restart)
+        try require(visibility.practiceUIVisible, "Confirmations remain visible with UI hidden")
+        visibility.confirm()
+        try require(visibility.showsPracticeUI, "Restart begins with visible controls")
+        visibility.close()
         practice(cycles: 1)
         spinCycle()
         let first = probe.history.records.first
