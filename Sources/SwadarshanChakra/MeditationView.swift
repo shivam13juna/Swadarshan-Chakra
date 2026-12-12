@@ -155,6 +155,7 @@ struct MeditationView: View {
             .foregroundColor(Palette.muted)
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Palette.background.opacity(0.9), in: Capsule())
+            .overlay(Capsule().stroke(Palette.ivory.opacity(0.24), lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

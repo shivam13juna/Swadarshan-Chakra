@@ -180,16 +180,23 @@ struct GoldButtonStyle: ButtonStyle {
 }
 
 struct QuietButtonStyle: ButtonStyle {
+    var tint = Palette.ivory
+    var compact = false
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
+    @State private var hovered = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .medium))
-            .foregroundColor(Palette.ivory.opacity(configuration.isPressed ? 0.6 : 0.9))
-            .padding(.horizontal, 15).padding(.vertical, 12)
-            .background(Palette.ivory.opacity(configuration.isPressed ? 0.09 : 0.035))
+            .font(.system(size: compact ? 12 : 13, weight: .medium))
+            .foregroundColor(tint)
+            .padding(.horizontal, compact ? 12 : 15).padding(.vertical, compact ? 9 : 12)
+            .background(tint.opacity(configuration.isPressed ? 0.16 : (hovered && enabled ? 0.11 : 0.055)))
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8)
-                .stroke(focused ? Palette.gold : Palette.ivory.opacity(0.13), lineWidth: 1))
+                .stroke(focused ? Palette.gold : tint.opacity(hovered && enabled ? 0.4 : 0.24), lineWidth: focused ? 2 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .opacity(enabled ? 1 : 0.4)
+            .onHover { hovered = $0 }
     }
 }
 

@@ -49,16 +49,12 @@ struct DialCardView: View {
                     Spacer()
                     HStack {
                         Spacer()
-                        VStack(alignment: .trailing, spacing: 12) {
-                            CycleEndControl(model: model, engine: engine)
-                            Shortcut(key: "S", action: "Hide UI", color: Palette.muted).allowsHitTesting(false)
-                        }
+                        CycleEndControl(model: model, engine: engine)
                     }
                 }
                 .padding(.horizontal, padding)
                 .padding(.top, max(padding, topInset + 12))
                 .padding(.bottom, padding)
-                .practiceOverlay(visible: model.practiceUIVisible)
             }
         }
         .onAppear {

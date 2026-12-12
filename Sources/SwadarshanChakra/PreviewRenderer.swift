@@ -34,8 +34,8 @@ enum PreviewRenderer {
                     ("menu-bar", 420, 64),
                     ("journey", 1440, 900), ("compact-journey", 1024, 640), ("wide-journey", 2560, 1440),
                     ("journey-empty", 1440, 900), ("ready-empty", 1440, 900), ("manual-practice", 520, 560),
-                    ("account-welcome", 480, 406), ("account-migration", 480, 666),
-                    ("account-synced", 480, 316), ("account-settings", 480, 520),
+                    ("account-welcome", 480, 406), ("account-migration", 480, 698),
+                    ("account-synced", 480, 336), ("account-settings", 480, 568),
                     ("quiet-running", 1440, 900), ("quiet-cycle-intro", 1440, 900),
                     ("quiet-between-steps", 1440, 900), ("quiet-paused", 1280, 800)
                 ]
@@ -46,8 +46,15 @@ enum PreviewRenderer {
                     if let index = CommandLine.arguments.firstIndex(of: "--preview-filter"), CommandLine.arguments.indices.contains(index + 1),
                        !CommandLine.arguments[index + 1].split(separator: ",").contains(where: { name.hasPrefix($0) }) { continue }
                     let base = name == "quiet-paused" ? "running" : name.hasPrefix("quiet-") ? String(name.dropFirst(6)) : name
-                    let model = makeModel(base)
-                    if name.hasPrefix("quiet-") { model.togglePracticeUI(); if name == "quiet-paused" { model.pause() } }
+                    let cardWithHiddenSteps = name == "quiet-cycle-intro" || name == "quiet-between-steps"
+                    let model = makeModel(cardWithHiddenSteps ? "cycle-intro" : base)
+                    if cardWithHiddenSteps {
+                        model.cyclesText = "3"
+                        model.begin(); model.nextStage(); model.togglePracticeUI()
+                        for _ in 0..<(name == "quiet-cycle-intro" ? 9 : 1) { model.nextStage() }
+                    } else if name.hasPrefix("quiet-") {
+                        model.togglePracticeUI(); if name == "quiet-paused" { model.pause() }
+                    }
                     let root: AnyView
                     if name.hasPrefix("account-") {
                         let records = Array(sampleHistory.records.prefix(8))

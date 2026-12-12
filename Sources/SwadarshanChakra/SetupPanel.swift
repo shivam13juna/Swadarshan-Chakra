@@ -191,7 +191,7 @@ private struct DurationInput: View {
             }
             .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(QuietButtonStyle(compact: true)).menuIndicator(.hidden).fixedSize()
         .help("Set the time for each step, a total shared by every step, or no timer (freestyle)")
         .accessibilityLabel("Set time: \(model.timingMode.title)")
         .accessibilityIdentifier("timing-mode")

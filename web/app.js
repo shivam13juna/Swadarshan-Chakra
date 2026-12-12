@@ -687,10 +687,11 @@ function render() {
 }
 
 function renderPracticeUI() {
-  const hidden = engine.phase === "running" && !model.showsPracticeUI;
+  const onStep = engine.phase === "running" && !engine.isIntroducing;
+  const hidden = onStep && !model.showsPracticeUI;
   app.classList.toggle("practice-ui-hidden", hidden);
   for (const overlay of document.querySelectorAll("[data-practice-ui]")) overlay.inert = hidden;
-  for (const hint of document.querySelectorAll(".practice-ui-hint")) hint.hidden = engine.phase !== "running";
+  for (const hint of document.querySelectorAll(".practice-ui-hint")) hint.hidden = !onStep;
 }
 
 function showView(target) {
@@ -1736,7 +1737,7 @@ document.addEventListener("keydown", (event) => {
 
   if (modified || event.repeat || isTextField(target)) return;
   const key = event.key.toLowerCase();
-  if ((key === "s" || (event.code === "KeyS" && !/^[\x20-\x7e]+$/.test(event.key))) && engine.phase === "running") {
+  if ((key === "s" || (event.code === "KeyS" && !/^[\x20-\x7e]+$/.test(event.key))) && engine.phase === "running" && !engine.isIntroducing) {
     event.preventDefault();
     model.showsPracticeUI = !model.showsPracticeUI;
     render();

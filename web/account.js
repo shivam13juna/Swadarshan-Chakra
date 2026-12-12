@@ -8,6 +8,22 @@ import { AccountStorage, blankProfile, changeProfile, acceptRemote, profileHisto
 
 function withoutTimestamp(data) { const { updatedAt, ...op } = data; return op; }
 const pendingCount = p => Object.keys(p?.pending ?? {}).length;
+const actionIcons = {
+  sync: "M17 7a7 7 0 0 0-12-2L2 8m0-5v5h5m-4 5a7 7 0 0 0 12 2l3-3m0 5v-5h-5",
+  signOut: "M8 3H3v14h5m4-11 4 4-4 4m-5-4h9",
+  browser: "M3 3h14v14H3zM3 7h14m-9 5h6m-2-2 2 2-2 2",
+  device: "M2 3h16v11H2zM7 18h6m-3-4v4",
+  export: "M3 12v5h14v-5M10 13V2m-4 4 4-4 4 4",
+  removeCopy: "M4 3h12l2 10v4H2v-4L4 3Zm-2 10h16m-6-4h4M5 15h1",
+  trash: "M3 5h14M8 2h4l1 3M5 5l1 13h8l1-13M8 8v7m4-7v7"
+};
+function actionIcon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 20 20"); svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "account-action-icon");
+  const path = document.createElementNS(svg.namespaceURI, "path"); path.setAttribute("d", actionIcons[name]);
+  svg.append(path); return svg;
+}
 const download = (text, name) => {
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   const a = document.createElement("a"); a.href = url; a.download = name; a.click();
@@ -47,9 +63,10 @@ export async function startAccount(config, hooks, configureClients = () => {}) {
     const add = (tag, text, className = "", parent = body) => {
       const node = document.createElement(tag); node.textContent = text; node.className = className; parent.append(node); return node;
     };
-    const action = (label, work, className = "quiet-button", parent = body) => {
+    const action = (label, work, className = "quiet-button", parent = body, icon = null) => {
       const b = add("button", label, className, parent); b.type = "button"; b.disabled = busy || !hooks.canChange();
       b.dataset.accountFocus = label;
+      if (icon) { b.textContent = ""; b.append(actionIcon(icon)); add("span", label, "", b); }
       if (className === "google-button") {
         const img = document.createElement("img"); img.src = "images/google-sign-in.png"; img.alt = "Sign in with Google";
         b.replaceChildren(img); b.setAttribute("aria-label", label);
@@ -72,7 +89,7 @@ export async function startAccount(config, hooks, configureClients = () => {}) {
       add("p", "Bring your practice history with you, from your Mac to the web.", "account-intro");
       const actions = add("div", "", "account-sign-in");
       action("Sign in with Google", () => signInWithPopup(auth, provider), "google-button", actions).autofocus = true;
-      action("Continue in this tab", () => signInWithRedirect(auth, provider), "account-text-button", actions);
+      action("Continue in this tab", () => signInWithRedirect(auth, provider), "quiet-button account-action", actions, "browser");
       add("p", "You choose which existing practices to sync.", "account-footnote");
     } else {
       const guest = hooks.guest();
@@ -111,7 +128,7 @@ export async function startAccount(config, hooks, configureClients = () => {}) {
           addSelected.disabled = busy || !hooks.canChange() || count === 0;
         };
         updateSelection();
-        action("Keep guest history on this device", () => decision("kept"), "account-text-button", section);
+        action("Keep guest history on this device", () => decision("kept"), "quiet-button account-action", section, "device");
       } else {
         add("p", "Your practice history stays in sync across your devices.", "account-description");
       }
@@ -121,21 +138,21 @@ export async function startAccount(config, hooks, configureClients = () => {}) {
           .map(op => recordFromJSON(op.record)).filter(Boolean)).document(), "Swadarshan Chakra copies for review.json"));
       }
       const tools = add("div", "", "account-tools");
-      action("Sync now", () => connect(user, false), "quiet-button", tools);
-      action("Sign out", async () => { await signOut(auth); }, "account-text-button", tools);
+      action("Sync now", () => connect(user, false), "quiet-button account-action", tools, "sync");
+      action("Sign out", async () => { await signOut(auth); }, "quiet-button account-action", tools, "signOut");
       const settings = add("details", "", "account-settings"); settings.open = settingsOpen;
       const summary = add("summary", "Account settings", "", settings); summary.dataset.accountFocus = "settings";
       settings.addEventListener("toggle", () => { if (settings.isConnected) settingsOpen = settings.open; });
       const settingsBody = add("div", "", "account-settings-body", settings);
-      action("Sign in again", () => signInWithPopup(auth, provider), "account-text-button", settingsBody);
-      action("Export history", () => download(profileHistory(profile).document(), "Swadarshan Chakra backup.json"), "account-text-button", settingsBody);
+      action("Sign in again", () => signInWithPopup(auth, provider), "quiet-button account-action", settingsBody, "sync");
+      action("Export history", () => download(profileHistory(profile).document(), "Swadarshan Chakra backup.json"), "quiet-button account-action", settingsBody, "export");
       action("Remove this device’s saved copy", async () => {
         if (!confirm(pendingCount(profile) ? "This removes unsynced practices from this browser. Export a backup first. Continue?" : "Remove this account’s cached history from this browser?")) return;
         const uid = user.uid;
         await signOut(auth); await storage.remove(uid);
-      }, "account-text-button", settingsBody);
+      }, "quiet-button account-action", settingsBody, "removeCopy");
       add("p", "Removing the saved copy signs you out. Your cloud history is kept.", "account-footnote", settingsBody);
-      action("Delete account and cloud history", removeAccount, "account-text-button account-destructive", settingsBody);
+      action("Delete account and cloud history", removeAccount, "quiet-button account-action account-destructive", settingsBody, "trash");
     }
     if (focusKey && dialog.open) [...body.querySelectorAll("[data-account-focus]")]
       .find(node => node.dataset.accountFocus === focusKey)?.focus({ preventScroll: true });

@@ -539,7 +539,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if model.addingPractice || model.accountController?.showing == true { return event }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         let typed = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if modifiers.isEmpty && (typed == "s" || (event.keyCode == 1 && !typed.allSatisfy(\.isASCII))), model.engine.phase == .running {
+        if modifiers.isEmpty && (typed == "s" || (event.keyCode == 1 && !typed.allSatisfy(\.isASCII))), model.canTogglePracticeUI {
             model.togglePracticeUI(isRepeat: event.isARepeat)
             return nil
         }
@@ -670,7 +670,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         pressS()
         try require(visibility.showsPracticeUI, "S does not hide setup controls")
+        visibility.cyclesText = "2"
         visibility.begin()
+        pressS()
+        try require(visibility.engine.isIntroducingCycle && visibility.practiceUIVisible && visibility.showsPracticeUI,
+                    "S leaves the opening chakra and cycle number visible")
+        visibility.nextStage()
         let transition = visibility.engine.transitionCount
         let remaining = visibility.engine.remainingSeconds
         pressS()
@@ -679,7 +684,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     && visibility.engine.transitionCount == transition && visibility.engine.remainingSeconds == remaining,
                     "Hiding UI and a held S leave the running timer and cycle unchanged")
         visibility.nextStage()
-        try require(!visibility.practiceUIVisible, "Hidden UI stays hidden between cards and steps")
+        pressS()
+        try require(visibility.engine.isIntroducingStage && visibility.practiceUIVisible && !visibility.showsPracticeUI,
+                    "The dial card stays visible and ignores S without changing the step preference")
+        visibility.nextStage()
+        try require(!visibility.practiceUIVisible, "The next artwork step restores the hidden-UI choice")
+        for _ in 0..<7 { visibility.nextStage() }
+        pressS()
+        try require(visibility.engine.isIntroducingCycle && visibility.engine.currentCycle == 2
+                    && visibility.practiceUIVisible && !visibility.showsPracticeUI,
+                    "Cycle 2 and its chakra stay visible after completing hidden steps, including when S is pressed")
+        visibility.nextStage()
+        try require(!visibility.practiceUIVisible, "Cycle 2's first artwork step restores the hidden-UI choice")
         visibility.pause()
         try require(visibility.practiceUIVisible && !visibility.showsPracticeUI, "Pause reveals controls without losing the hidden-UI choice")
         visibility.resume()

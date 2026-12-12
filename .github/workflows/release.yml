@@ -4,7 +4,8 @@ name: Release
 # v<version>, using CFBundleShortVersionString from packaging/Info.plist:
 #   - a new version gets a new release;
 #   - an existing version's release gets the new build, and its tag moves to this commit.
-# Raise the version in packaging/Info.plist when a change should be a new release.
+# For each upgrade, increment only the patch in packaging/Info.plist (1.8.1, 1.8.2, ...)
+# and increase CFBundleVersion by one, unless the owner requests a different version.
 on:
   push:
     branches: [main]

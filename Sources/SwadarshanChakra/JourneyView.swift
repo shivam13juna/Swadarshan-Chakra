@@ -110,10 +110,12 @@ struct JourneyView: View {
             .help("Save every practice to a file you can import on another Mac or on the web")
             .accessibilityIdentifier("export-backup")
         } label: {
-            Label("Backups", systemImage: "externaldrive")
+            HStack(spacing: 8) {
+                Label("Backups", systemImage: "externaldrive")
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundColor(Palette.gold)
+            }
         }
-        .menuStyle(.borderlessButton).fixedSize()
-        .foregroundColor(Palette.muted)
+        .menuStyle(.button).buttonStyle(QuietButtonStyle(compact: true)).menuIndicator(.hidden).fixedSize()
         .help("Import or export your practice history")
         .accessibilityIdentifier("history-backups")
     }

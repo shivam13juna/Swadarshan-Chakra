@@ -81,7 +81,7 @@ struct AccountPanel: View {
     private var migrating: Bool { data.needsMigration && !data.practices.isEmpty }
     private var selectedCount: Int { data.practices.filter { selected.contains($0.id) }.count }
     private var panelHeight: CGFloat {
-        let desired: CGFloat = data.email == nil ? 406 : migrating ? 468 + min(198, CGFloat(data.practices.count) * 66) : settingsExpanded ? 520 : 316
+        let desired: CGFloat = data.email == nil ? 406 : migrating ? 500 + min(198, CGFloat(data.practices.count) * 66) : settingsExpanded ? 568 : 336
         return min(desired + (data.hasConflicts ? 60 : 0), (NSScreen.main?.visibleFrame.height ?? 900) - 100)
     }
     private var guestNotice: Bool {
@@ -100,23 +100,22 @@ struct AccountPanel: View {
                             else { Text("Your practice history stays in sync across your devices.").foregroundColor(Palette.muted).lineSpacing(4) }
                             if data.hasConflicts {
                                 Text("Some practices need a review. Your local copies have been kept.").foregroundColor(Palette.muted)
-                                textButton("Export local copies for review", .exportConflicts)
+                                accountButton("Export local copies for review", "square.and.arrow.up", .exportConflicts, fullWidth: true)
                             }
                             HStack {
-                                Button("Sync now") { action(.sync) }.buttonStyle(QuietButtonStyle()).disabled(!data.canChange)
+                                accountButton("Sync now", "arrow.triangle.2.circlepath", .sync)
                                 Spacer()
-                                textButton("Sign out", .signOut)
+                                accountButton("Sign out", "rectangle.portrait.and.arrow.right", .signOut)
                             }.padding(.top, 4)
                             settings
-                            if data.busy { textButton("Cancel browser sign-in", .cancelSignIn, availableWhileBusy: true) }
+                            if data.busy { accountButton("Cancel browser sign-in", "xmark", .cancelSignIn, availableWhileBusy: true) }
                         }.padding(.horizontal, 28).padding(.vertical, 20)
                     }
                 }
             }
             Button { action(.close) } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).foregroundColor(Palette.muted)
-                    .frame(width: 32, height: 32).contentShape(Circle())
-            }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close account").help("Close account").padding(10)
+                Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).frame(width: 12, height: 14)
+            }.buttonStyle(QuietButtonStyle(compact: true)).keyboardShortcut(.cancelAction).accessibilityLabel("Close account").help("Close account").padding(10)
         }
         .font(.system(size: 13)).foregroundColor(Palette.ivory)
         .frame(width: 480, height: panelHeight).background(Palette.panel)
@@ -139,7 +138,7 @@ struct AccountPanel: View {
                     if let image = Self.googleImage { Image(nsImage: image).resizable().scaledToFit().frame(height: 40) }
                     else { Text("Sign in with Google") }
                 }.buttonStyle(.plain).keyboardShortcut(.defaultAction).accessibilityLabel("Sign in with Google").disabled(!data.canChange).padding(.vertical, 4)
-                if data.busy { textButton("Cancel browser sign-in", .cancelSignIn, availableWhileBusy: true) }
+                if data.busy { accountButton("Cancel browser sign-in", "xmark", .cancelSignIn, availableWhileBusy: true) }
                 Divider().overlay(Palette.gold.opacity(0.12))
                 Text("You choose which existing practices to sync.").font(.system(size: 11)).foregroundColor(Palette.muted)
             }.frame(maxWidth: .infinity).padding(.horizontal, 36).padding(.top, 36).padding(.bottom, 24)
@@ -191,25 +190,39 @@ struct AccountPanel: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.ivory.opacity(0.09), lineWidth: 1))
             Button { action(.addSelected) } label: { Text("Add selected practices").frame(maxWidth: .infinity) }
                 .buttonStyle(GoldButtonStyle()).disabled(!data.canChange || selectedCount == 0)
-            HStack { Spacer(); textButton("Keep guest history on this Mac", .keepGuest); Spacer() }
+            accountButton("Keep guest history on this Mac", "desktopcomputer", .keepGuest, fullWidth: true)
         }
     }
     private var settings: some View {
         VStack(alignment: .leading, spacing: 14) {
             Divider().overlay(Palette.ivory.opacity(0.05))
-            DisclosureGroup(isExpanded: $settingsExpanded) {
-                VStack(alignment: .leading, spacing: 12) {
-                    textButton("Sign in again", .signIn)
-                    textButton("Remove this Mac’s saved copy", .removeCopy)
+            Button { settingsExpanded.toggle() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "gearshape").frame(width: 16)
+                    Text("Account settings")
+                    Spacer()
+                    Image(systemName: settingsExpanded ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
+                }
+            }.buttonStyle(QuietButtonStyle(compact: true)).accessibilityValue(settingsExpanded ? "Expanded" : "Collapsed")
+            if settingsExpanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    accountButton("Sign in again", "arrow.clockwise", .signIn, fullWidth: true)
+                    accountButton("Remove this Mac’s saved copy", "externaldrive.badge.minus", .removeCopy, fullWidth: true)
                     Text("Removing the saved copy signs you out. Your cloud history is kept.").font(.system(size: 11)).foregroundColor(Palette.muted).lineSpacing(3)
-                    textButton("Delete account and cloud history", .delete, color: Palette.error).padding(.top, 4)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 16)
-            } label: { Text("Account settings").font(.system(size: 12)).foregroundColor(Palette.muted) }
+                        .padding(.horizontal, 3)
+                    accountButton("Delete account and cloud history", "trash", .delete, fullWidth: true, tint: Palette.error).padding(.top, 4)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
-    private func textButton(_ title: String, _ target: AccountPanelAction, color: Color = Palette.muted, availableWhileBusy: Bool = false) -> some View {
-        Button(title) { action(target) }.buttonStyle(.plain).font(.system(size: 12)).foregroundColor(color)
-            .padding(.vertical, 4).disabled(!availableWhileBusy && !data.canChange)
+    private func accountButton(_ title: String, _ symbol: String, _ target: AccountPanelAction,
+                               fullWidth: Bool = false, tint: Color = Palette.ivory, availableWhileBusy: Bool = false) -> some View {
+        Button { action(target) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 16).accessibilityHidden(true)
+                Text(title).fixedSize(horizontal: false, vertical: true)
+            }.frame(maxWidth: fullWidth ? .infinity : nil, alignment: .leading).multilineTextAlignment(.leading)
+        }.buttonStyle(QuietButtonStyle(tint: tint)).disabled(!availableWhileBusy && !data.canChange)
     }
     @MainActor private static let googleImage: NSImage? = {
         guard let url = ArtworkLibrary.resourceBundle.url(forResource: "google-sign-in", withExtension: "png", subdirectory: "SignIn") else { return nil }

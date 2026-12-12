@@ -152,17 +152,19 @@ button { cursor: pointer; }
   align-items: center;
   justify-content: center;
   padding: 12px 15px;
-  border: 1px solid rgba(245, 237, 217, 0.13);
+  border: 1px solid rgba(245, 237, 217, 0.24);
   border-radius: 8px;
-  background: rgba(245, 237, 217, 0.035);
-  color: rgba(245, 237, 217, 0.9);
+  background: rgba(245, 237, 217, 0.055);
+  color: var(--ivory);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.2;
 }
 
-.quiet-button:active { background: rgba(245, 237, 217, 0.09); color: rgba(245, 237, 217, 0.6); }
-.quiet-button:focus-visible { outline: none; border-color: var(--gold); }
+.quiet-button:hover:not(:disabled) { background: rgba(245, 237, 217, 0.11); border-color: rgba(245, 237, 217, 0.4); }
+.quiet-button:active:not(:disabled) { background: rgba(245, 237, 217, 0.16); }
+.quiet-button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.quiet-button:disabled { opacity: 0.4; cursor: default; }
 
 .artwork-button {
   display: inline-flex;
@@ -758,7 +760,7 @@ button { cursor: pointer; }
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
-  border: 0;
+  border: 1px solid rgba(245, 237, 217, 0.24);
   border-radius: 999px;
   background: rgba(7, 10, 21, 0.9);
   color: var(--muted);
@@ -771,7 +773,8 @@ button { cursor: pointer; }
 }
 
 .journey-cue .icon { width: 9px; height: 9px; stroke-width: 2; }
-.journey-cue:focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
+.journey-cue:hover { color: var(--ivory); border-color: rgba(245, 237, 217, 0.4); }
+.journey-cue:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 
 /* SetupPanel */
@@ -902,22 +905,23 @@ button { cursor: pointer; }
   -webkit-appearance: none;
   appearance: none;
   margin: 0;
-  padding: 0 15px 0 0;
-  border: 0;
-  border-radius: 4px;
+  padding: 9px 28px 9px 12px;
+  border: 1px solid rgba(245, 237, 217, 0.24);
+  border-radius: 8px;
   outline: none;
-  background: transparent;
+  background: rgba(245, 237, 217, 0.055);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
 }
 
-.mode-select select:focus-visible { box-shadow: 0 0 0 1px var(--gold); }
+.mode-select select:hover { background: rgba(245, 237, 217, 0.11); border-color: rgba(245, 237, 217, 0.4); }
+.mode-select select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .mode-select option { background: var(--panel); color: var(--ivory); }
 
 .mode-select .icon {
   position: absolute;
-  right: 0;
+  right: 10px;
   width: 10px;
   height: 10px;
   color: var(--gold);
@@ -1498,7 +1502,8 @@ button { cursor: pointer; }
 .session > summary::-webkit-details-marker { display: none; }
 .session > summary::after { content: ""; width: 6px; height: 6px; border-right: 1px solid var(--muted); border-bottom: 1px solid var(--muted); transform: rotate(45deg); flex: none; margin: 0 3px 3px; }
 .session[open] > summary::after { transform: rotate(225deg); margin-top: 6px; }
-.session > summary:focus-visible { outline: 1px solid var(--gold); outline-offset: 3px; border-radius: 6px; }
+.session > summary:hover { background: rgba(245, 237, 217, 0.055); border-radius: 6px; }
+.session > summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 6px; }
 .session-heading { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 0; }
 .session-date { color: var(--ivory); font-size: 13px; font-weight: 500; line-height: 1.4; }
 .session-meta { color: var(--muted); font-size: 12px; line-height: 1.4; }
@@ -1863,14 +1868,13 @@ button { cursor: pointer; }
 /* Account controls stay in the overview, away from an active practice. */
 .practice-ui-hint { position: absolute; right: var(--edge); bottom: 12px; z-index: 2; color: rgba(255, 255, 255, 0.7); pointer-events: none; }
 #app[data-phase="running"] .stage-overlay { padding-bottom: max(42px, var(--edge), env(safe-area-inset-bottom)); }
-.card-cycle-end { bottom: max(42px, var(--edge), env(safe-area-inset-bottom)); }
 .practice-ui-hidden [data-practice-ui] { visibility: hidden; pointer-events: none; }
 @media (hover: none) and (pointer: coarse) { .practice-ui-hint { display: none; } }
 
 .account-dialog { width: min(480px, calc(100vw - 32px)); padding: 30px; border-color: rgba(217, 184, 117, 0.22); border-radius: 20px; }
 #account-body { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 #account-body p { margin: 0; line-height: 1.55; }
-.account-close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 25px; font-weight: 300; line-height: 1; }
+.account-close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid rgba(245, 237, 217, 0.24); border-radius: 8px; background: rgba(245, 237, 217, 0.055); color: var(--ivory); font-size: 25px; font-weight: 300; line-height: 1; }
 .account-close:hover { color: var(--ivory); background: rgba(245, 237, 217, 0.06); }
 .account-heading { display: flex; align-items: center; gap: 16px; padding-right: 22px; }
 .account-heading-text { min-width: 0; }
@@ -1893,27 +1897,30 @@ button { cursor: pointer; }
 .account-practice-date { font-size: 13px; }
 .account-practice-time { font-size: 11px; color: var(--muted); }
 .account-practice-cycles { flex: none; color: var(--cycles); font-size: 12px; font-variant-numeric: tabular-nums; }
-.account-tools { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 18px; border-top: 1px solid rgba(217, 184, 117, 0.14); }
-.account-text-button { align-self: flex-start; padding: 8px 0; border: 0; border-radius: 3px; background: transparent; color: var(--muted); font-size: 12px; line-height: 1.5; text-align: left; }
-.account-text-button:hover { color: var(--ivory); text-decoration: underline; text-underline-offset: 4px; }
-.account-text-button:disabled, .account-dialog .quiet-button:disabled { opacity: 0.4; cursor: default; }
-.account-migration > .account-text-button { align-self: center; text-align: center; }
+.account-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 18px; border-top: 1px solid rgba(217, 184, 117, 0.14); }
+.account-action { gap: 10px; min-height: 40px; text-align: left; line-height: 1.4; }
+.account-action-icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.account-migration > .account-action { width: 100%; }
 .account-settings { border-top: 1px solid rgba(245, 237, 217, 0.08); padding-top: 16px; }
-.account-settings summary { width: fit-content; color: var(--muted); font-size: 12px; cursor: pointer; }
-.account-settings summary:hover { color: var(--ivory); }
-.account-settings-body { display: flex; flex-direction: column; align-items: flex-start; padding-top: 12px; gap: 4px; }
-.account-destructive { color: var(--error); margin-top: 8px; }
-.account-destructive:hover { color: var(--error); }
+.account-settings summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid rgba(245, 237, 217, 0.24); border-radius: 8px; background: rgba(245, 237, 217, 0.055); color: var(--ivory); font-size: 12px; font-weight: 500; list-style: none; cursor: pointer; }
+.account-settings summary::-webkit-details-marker { display: none; }
+.account-settings summary::after { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); margin: 0 2px 3px; }
+.account-settings[open] summary::after { transform: rotate(225deg); margin: 3px 2px 0; }
+.account-settings summary:hover { background: rgba(245, 237, 217, 0.11); border-color: rgba(245, 237, 217, 0.4); }
+.account-settings-body { display: flex; flex-direction: column; align-items: stretch; padding-top: 12px; gap: 10px; }
+.account-settings-body .account-action { justify-content: flex-start; }
+.account-destructive { color: var(--error); border-color: rgba(255, 176, 145, 0.35); background: rgba(255, 176, 145, 0.055); margin-top: 4px; }
+.account-destructive:hover:not(:disabled) { border-color: rgba(255, 176, 145, 0.6); background: rgba(255, 176, 145, 0.11); }
+.account-destructive:active:not(:disabled) { background: rgba(255, 176, 145, 0.16); }
 .account-footnote { color: var(--muted); font-size: 11px; }
-.account-close:focus-visible, .account-text-button:focus-visible, .account-settings summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+.account-close:focus-visible, .account-settings summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .account-welcome { width: min(420px, calc(100vw - 32px)); padding: 38px 32px 28px; }
 .account-welcome #account-body { align-items: center; gap: 22px; text-align: center; }
 .account-welcome .account-heading { flex-direction: column; gap: 22px; padding: 0 10px; }
 .account-welcome .account-mark { width: 56px; height: 56px; }
 .account-welcome .account-intro { max-width: 30ch; color: var(--muted); font-size: 14px; }
 .account-welcome .account-status { align-self: stretch; }
-.account-sign-in { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0; }
-.account-sign-in .account-text-button { align-self: center; }
+.account-sign-in { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px 0; }
 .account-welcome .account-footnote { padding-top: 18px; width: 100%; border-top: 1px solid rgba(217, 184, 117, 0.14); }
 .google-button:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
 .google-button { background: transparent; border: 0; padding: 0; border-radius: 4px; }

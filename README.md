@@ -188,7 +188,7 @@ You can also switch at any time, as in any Mac app: click the green window butto
 | <kbd>Space</kbd> | Next step, or start a step right away from its card; from a pause, carry on to the next step (or click the right half of the screen) |
 | <kbd>⌘</kbd> <kbd>Z</kbd> | Back to the step before, during practice (or click the left half) |
 | <kbd>Esc</kbd> | Pause · Resume |
-| <kbd>S</kbd> | Show or hide text and controls during practice; artwork, timing, and navigation continue |
+| <kbd>S</kbd> | Show or hide text and controls on step artwork screens; artwork, timing, and navigation continue |
 | <kbd>⌘</kbd> <kbd>J</kbd> | Down to your journey |
 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> / <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> | Export / Import a backup |
 | <kbd>⌘</kbd> <kbd>R</kbd> / <kbd>⌘</kbd> <kbd>E</kbd> | Restart / End now, while paused (asks first) |
@@ -198,7 +198,7 @@ You can also switch at any time, as in any Mac app: click the green window butto
 | <kbd>⌘</kbd> <kbd>W</kbd> | Close to the menu bar, ending any practice |
 | <kbd>⌘</kbd> <kbd>Q</kbd> | Quit (asks first if a practice is under way) |
 
-Holding <kbd>Space</kbd> or <kbd>⌘</kbd> <kbd>Z</kbd> down never moves more than one step. Holding <kbd>S</kbd> toggles once. The visibility choice lasts across steps and cycle cards; pausing reveals the controls, resuming restores the choice, and a new or restarted practice begins with the UI visible.
+Holding <kbd>Space</kbd> or <kbd>⌘</kbd> <kbd>Z</kbd> down never moves more than one step. Holding <kbd>S</kbd> toggles once. Cycle introductions always show the rotating chakra and cycle number; the dial cards also stay visible, and S does nothing on either card. The visibility choice returns on the next artwork step. Pausing reveals the controls, resuming restores the choice, and a new or restarted practice begins with the UI visible.
 
 ## Privacy
 
@@ -239,6 +239,8 @@ APP="dist/Swadarshan Chakra.app/Contents/MacOS/SwadarshanChakra"
 **Web version.** `web/` is the same practice for the browser. Run `npm ci && npm run build` with Node 24.12 or newer to bundle Firebase and prepare `.web-build`, then preview with `firebase serve --only hosting`. `engine.js` is a port of `MeditationCore`; `Tests/web/engine-checks.mjs` mirrors the core checks, and `check.sh` runs it when Node is installed. `history.js` ports the practice history. `Tests/web/history-checks.mjs` and the core checks read the shared fixtures `Tests/fixtures/history-v1.json` and `history-manual-v1.json`, and expect the same numbers and words, so each version reads the other's backups. The optional `manual` flag preserves manually entered practices without inventing per-form timings. `app.js` and `app.css` follow the SwiftUI screens. Run `CHROME_BIN=/path/to/chrome node Tests/web/practice-ui-browser-checks.mjs` for isolated keyboard, timer, and layout checks of the S shortcut; that check disables account services and never uses your browser profile.
 
 **Publishing.** Pushing to `main` publishes both:
+
+For each upgrade, increment the patch version by one in `packaging/Info.plist`: **1.8.1 → 1.8.2 → 1.8.3**, and so on. Also increase `CFBundleVersion` by one. Keep the major and minor numbers unless the owner explicitly requests a different version.
 
 - **The Mac app.** The [release workflow](.github/workflows/release.yml) runs when a push changes the app. It runs the checks, then builds, signs, and verifies the app. It publishes `Swadarshan-Chakra-<version>-macOS-arm64.zip`, with a SHA-256 checksum, as release `v<version>`, using `CFBundleShortVersionString` from `packaging/Info.plist`. A new version gets a new release. Otherwise the current version's release gets the new build, and its tag moves to that commit.
 - **The website.** The [website workflow](.github/workflows/website.yml) runs when a push changes `web/`. It checks the engine and deploys to Firebase Hosting, using the `FIREBASE_SERVICE_ACCOUNT` repository secret. That secret is a key for the `github-deploy` service account, which can only manage Hosting.
