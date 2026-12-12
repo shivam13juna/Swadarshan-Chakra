@@ -180,7 +180,7 @@ final class OAuthLoopback {
                 connection.start(queue: .main); self?.receive(connection, bytes: Data())
             } }
             timeout = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 180_000_000_000)
+                try? await Task.sleep(nanoseconds: 600_000_000_000)
                 if !Task.isCancelled { self?.finish(.failure(AccountError.message("Sign-in timed out. Please try again."))) }
             }
             server.start(queue: .main)
