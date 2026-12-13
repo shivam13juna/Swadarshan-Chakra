@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portrait artwork review · Swadarshan Chakra</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0c1017; --panel:#141a24; --ink:#f5edd9; --muted:#afb6c2; --gold:#dfbc75; --line:#343b48; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 system-ui,sans-serif; }
+    main { max-width:1260px; margin:auto; padding:36px 28px 52px; }
+    h1,h2,p { margin:0; } h1 { font:clamp(28px,4vw,44px)/1.15 Georgia,serif; margin:8px 0 12px; }
+    h2 { font-size:21px; } .eyebrow { color:var(--gold); font-size:12px; letter-spacing:.12em; text-transform:uppercase; }
+    .muted { color:var(--muted); } header > p:last-child { max-width:760px; }
+    button,select,textarea { font:inherit; color:inherit; border:1px solid #4d5665; border-radius:9px; background:#1b2230; }
+    button,select { min-height:44px; padding:10px 14px; } button { cursor:pointer; } button:hover { background:#293244; border-color:#a48c61; }
+    button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible { outline:3px solid var(--gold); outline-offset:3px; }
+    button[aria-pressed="true"] { border-color:var(--gold); background:#3b3426; }
+    button.primary { background:var(--gold); border-color:var(--gold); color:#201c13; font-weight:650; }
+    .toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; margin:26px 0; }
+    .toolbar label { display:flex; align-items:center; gap:10px; } .actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+    .tabs { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-bottom:24px; }
+    .tab { display:flex; align-items:center; gap:10px; text-align:left; padding:8px; }
+    .tab img { width:52px; height:40px; object-fit:cover; border-radius:5px; } .tab small { display:block; color:var(--muted); font-size:11px; }
+    .review-grid { display:grid; grid-template-columns:minmax(0,1fr) 320px; align-items:start; gap:32px; }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:24px; }
+    .heading { display:flex; gap:12px; justify-content:space-between; align-items:baseline; margin-bottom:16px; flex-wrap:wrap; }
+    .source { position:relative; overflow:hidden; border-radius:7px; background:#05080d; }
+    .source img { display:block; width:100%; height:auto; }
+    .crop { position:absolute; border:2px solid #ffe4a4; box-shadow:0 0 0 2000px #030610a8; pointer-events:none; }
+    .source-caption { margin-top:10px; font-size:12px; color:var(--muted); }
+    .note { border-left:2px solid var(--gold); padding:0 0 0 14px; margin:22px 0; color:#d9dee6; }
+    .modes { display:flex; gap:10px; flex-wrap:wrap; margin:20px 0; }
+    .adjustments { display:grid; gap:10px; } .range { display:grid; grid-template-columns:105px minmax(0,1fr) 54px; gap:10px; align-items:center; font-size:13px; }
+    input[type="range"] { accent-color:var(--gold); width:100%; min-height:38px; margin:0; } input:disabled { opacity:.35; }
+    output { color:var(--gold); font-variant-numeric:tabular-nums; text-align:right; } input[type="checkbox"] { width:18px; height:18px; accent-color:var(--gold); flex:none; }
+    .check { display:flex; gap:10px; align-items:center; min-height:44px; cursor:pointer; }
+    .notes { margin-top:20px; } .notes label { display:block; margin-bottom:7px; font-size:13px; } textarea { width:100%; padding:10px 12px; resize:vertical; min-height:78px; }
+    .approval { border-top:1px solid var(--line); margin-top:20px; padding-top:12px; } .approval .check { color:var(--gold); }
+    .phone-column { text-align:center; position:sticky; top:20px; } .phone-column > p { font-size:12px; margin-bottom:10px; }
+    .phone { position:relative; width:100%; max-width:296px; aspect-ratio:9/20; margin:auto; overflow:hidden; border-radius:32px; background:#070a10; box-shadow:0 0 0 6px #272d38,0 0 0 7px #464d5b,0 20px 45px #0007; }
+    .phone-art { position:absolute; max-width:none; }
+    .phone-ui { position:absolute; inset:0; color:white; text-align:left; background:linear-gradient(#0007,transparent 24%,transparent 65%,#000b); pointer-events:none; }
+    .phone-ui[hidden] { display:none; } .phone-top { position:absolute; left:18px; right:18px; top:28px; display:flex; justify-content:space-between; align-items:center; font-size:11px; }
+    .pause { display:grid; place-items:center; width:38px; height:38px; border:1px solid #ffffff80; border-radius:12px; background:#151924b0; font-size:16px; }
+    .phone-bottom { position:absolute; bottom:34px; left:18px; right:18px; } .phone-bottom strong { display:block; font-size:20px; } .phone-bottom small { font-size:12px; }
+    .phone-bottom .time { margin-top:14px; font-size:12px; } .home-bar { position:absolute; bottom:10px; width:30%; height:3px; border-radius:5px; left:35%; background:#fff8; }
+    .preview-options { margin-top:20px; } .preview-options .check { justify-content:center; font-size:13px; }
+    .pixel-note { color:var(--muted); font-size:12px; margin-top:8px; }
+    footer { margin-top:24px; display:flex; justify-content:space-between; gap:16px; align-items:center; flex-wrap:wrap; color:var(--muted); font-size:12px; }
+    #status { min-height:20px; color:var(--gold); }
+    @media (max-width:900px) { .review-grid { grid-template-columns:minmax(0,1fr) 260px; gap:22px; } .panel { padding:18px; } .tab img { width:35px; height:35px; } .tab { gap:6px; } .tab small { display:none; } }
+    @media (max-width:680px) { main { padding:24px 16px 36px; } .review-grid { grid-template-columns:1fr; gap:24px; } .phone-column { position:static; grid-row:1; } .phone { max-width:225px; } .tabs { gap:6px; } .tab { flex-direction:column; font-size:12px; padding:8px 3px; gap:5px; } .tab img { width:100%; max-width:64px; } .toolbar { align-items:flex-start; } .toolbar label { flex-wrap:wrap; } .actions { gap:8px; } .range { grid-template-columns:95px minmax(0,1fr) 48px; gap:6px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Swadarshan Chakra · Android artwork review</p>
+    <h1>Find the right portrait.</h1>
+    <p class="muted">Choose what each phone screen should keep. Compare a full-height crop with the entire picture, then save your choices. The original images stay untouched.</p>
+  </header>
+  <div class="toolbar">
+    <label for="ratio">Phone shape <select id="ratio"><option value="16">9:16 · shorter</option><option value="19.5">9:19.5 · tall</option><option value="20" selected>9:20 · taller</option></select></label>
+    <div class="actions"><span class="muted" id="progress">0 of 5 reviewed</span><button class="primary" id="download">Download choices</button></div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Choose a step"></nav>
+  <div class="review-grid">
+    <section class="panel" aria-labelledby="stage-title">
+      <div class="heading"><h2 id="stage-title"></h2><span class="muted" id="dimensions"></span></div>
+      <div class="source"><img id="source-image" alt=""><div class="crop" id="crop-guide"></div></div>
+      <p class="source-caption" id="source-caption">The gold outline is the part visible on the phone. Everything shaded is outside the crop.</p>
+      <p class="note" id="composition-note"></p>
+      <div class="modes" aria-label="Image fitting"><button id="fill" aria-pressed="true">Fill phone</button><button id="fit" aria-pressed="false">Keep entire image</button><button id="reset">Reset this framing</button></div>
+      <div class="adjustments">
+        <label class="range" for="zoom">Zoom <input id="zoom" type="range" min="1" max="1.6" step="0.01" value="1"><output id="zoom-value" for="zoom">1.00×</output></label>
+        <label class="range" for="x">Left / right <input id="x" type="range" min="0" max="100" step="1" value="50"><output id="x-value" for="x">50%</output></label>
+        <label class="range" for="y">Up / down <input id="y" type="range" min="0" max="100" step="1" value="50"><output id="y-value" for="y">50%</output></label>
+      </div>
+      <div class="notes"><label for="notes">What must stay visible in this step?</label><textarea id="notes" placeholder="For example: both figures, the full globe, or the point of light…"></textarea></div>
+      <div class="approval"><label class="check"><input type="checkbox" id="reviewed">This framing works for this step at this phone shape</label></div>
+    </section>
+    <aside class="phone-column" aria-label="Phone preview">
+      <p class="muted">PORTRAIT PREVIEW · PROPOSED TEXT PLACEMENT</p>
+      <div class="phone" id="phone">
+        <img class="phone-art" id="phone-image" alt="">
+        <div class="phone-ui" id="phone-ui" aria-hidden="true">
+          <div class="phone-top"><span id="step-label">Cycle 1 · Step 1 / 5</span><span class="pause">Ⅱ</span></div>
+          <div class="phone-bottom"><strong id="phone-title"></strong><small id="phone-context"></small><div class="time">01:00 remaining</div></div>
+          <div class="home-bar"></div>
+        </div>
+      </div>
+      <div class="preview-options"><label class="check"><input id="overlay" type="checkbox" checked>Preview text and controls</label></div>
+      <p class="pixel-note" id="pixel-note"></p>
+    </aside>
+  </div>
+  <footer><p>Review only · No artwork is changed or uploaded. Choices stay in this browser when local storage is available.</p><p id="status" role="status"></p></footer>
+</main>
+<script>
+  const stages = [
+    {id:1,file:'pic_1.png',w:3840,h:2160,title:'बीज रूप',context:'परमधाम में',note:'Keep the central point of light. A tall crop retains the point, but removes much of the outer golden rings. Decide how much of that aura matters.'},
+    {id:2,file:'pic_2.jpg',w:4622,h:3600,title:'विश्व महाराजन',context:'सतयुग में',note:'The central figures, palace, and upper light fit in a centered portrait. The side gardens and surrounding figures do not. Decide which parts belong in the phone view.'},
+    {id:3,file:'pic_3.png',w:1672,h:941,title:'पूज्य स्वरूप',context:'द्वापर युग में',note:'A full-height portrait cuts off the outstretched hands and part of the globe. Compare “Keep entire image” before choosing a crop.'},
+    {id:4,file:'pic_4.png',w:1672,h:941,title:'परम पवित्र ब्राह्मण',context:'संगम युग में',note:'The light and face stay centered, but a tall 9:20 crop clips the sides of the seated figure. Compare the shorter phone shape and the entire-image option.'},
+    {id:5,file:'pic_5.png',w:1671,h:941,title:'फरिश्ता स्वरूप',context:'',note:'Both figures are important candidates for preservation. No narrow full-height crop can keep both faces. The entire-image option preserves their relationship.'}
+  ];
+  const $ = id => document.getElementById(id);
+  const key = 'chakra-android-artwork-review-v1';
+  const defaults = () => ({mode:'fill',x:50,y:50,zoom:1,reviewed:false,notes:''});
+  let choices = stages.map(defaults), selected = 0, ratio = 20, canStore = true;
+  const clamp = (value,min,max,fallback) => Number.isFinite(value) ? Math.max(min,Math.min(max,value)) : fallback;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (saved && saved.version === 1 && Array.isArray(saved.choices) && saved.choices.length === 5) {
+      ratio = [16,19.5,20].includes(saved.ratio) ? saved.ratio : 20;
+      choices = saved.choices.map(c => ({mode:c?.mode === 'fit'?'fit':'fill',x:clamp(c?.x,0,100,50),y:clamp(c?.y,0,100,50),zoom:clamp(c?.zoom,1,1.6,1),reviewed:c?.reviewed === true,notes:typeof c?.notes === 'string'?c.notes:''}));
+    }
+  } catch { canStore = false; }
+  $('ratio').value = String(ratio);
+  function save() {
+    try { localStorage.setItem(key,JSON.stringify({version:1,ratio,choices})); }
+    catch { canStore = false; }
+    $('status').textContent = canStore ? 'Choices saved in this browser.' : 'Use Download choices to keep this review.';
+  }
+  function geometry(stage,choice) {
+    const width = 9, height = ratio;
+    const scale = (choice.mode === 'fit' ? Math.min(width/stage.w,height/stage.h) : Math.max(width/stage.w,height/stage.h)*choice.zoom);
+    const w = stage.w*scale, h = stage.h*scale;
+    const left = (width-w)*(choice.mode === 'fit' ? 0.5 : choice.x/100);
+    const top = (height-h)*(choice.mode === 'fit' ? 0.5 : choice.y/100);
+    const rect = choice.mode === 'fit' ? {x:0,y:0,width:1,height:1} : {x:Math.max(0,-left/w),y:Math.max(0,-top/h),width:Math.min(1,width/w),height:Math.min(1,height/h)};
+    return {w,h,left,top,rect};
+  }
+  stages.forEach((stage,index) => {
+    const button = document.createElement('button'); button.className='tab'; button.type='button'; button.setAttribute('aria-pressed','false');
+    const image = document.createElement('img'); image.src='../../5_pictures/'+stage.file; image.alt='';
+    const label = document.createElement('span'); label.textContent='Step '+stage.id;
+    const subtitle = document.createElement('small'); subtitle.textContent='Not reviewed'; label.append(subtitle); button.append(image,label);
+    button.addEventListener('click',()=>{ selected=index; render(); }); $('tabs').append(button);
+  });
+  function render() {
+    const stage=stages[selected], choice=choices[selected], g=geometry(stage,choice);
+    $('stage-title').textContent=stage.id+' · '+stage.title;
+    $('dimensions').textContent=stage.w+' × '+stage.h;
+    for (const id of ['source-image','phone-image']) { const img=$(id); const src='../../5_pictures/'+stage.file; if(img.getAttribute('src')!==src)img.src=src; img.alt=stage.title+' — '+stage.context; }
+    $('composition-note').textContent=stage.note;
+    $('fill').setAttribute('aria-pressed',String(choice.mode==='fill')); $('fit').setAttribute('aria-pressed',String(choice.mode==='fit'));
+    $('phone').style.aspectRatio='9 / '+ratio;
+    const image=$('phone-image'); image.style.width=(g.w/9*100)+'%'; image.style.height=(g.h/ratio*100)+'%'; image.style.left=(g.left/9*100)+'%'; image.style.top=(g.top/ratio*100)+'%';
+    const guide=$('crop-guide'); guide.style.left=(g.rect.x*100)+'%'; guide.style.top=(g.rect.y*100)+'%'; guide.style.width=(g.rect.width*100)+'%'; guide.style.height=(g.rect.height*100)+'%';
+    $('source-caption').textContent=choice.mode==='fit'?'The complete original stays visible. The phone uses a quiet background above and below it.':'The gold outline is the part visible on the phone. Everything shaded is outside the crop.';
+    for (const name of ['x','y','zoom']) { $(name).value=choice[name]; $(name).disabled=choice.mode==='fit'||(name==='x'&&g.w<=9+.001)||(name==='y'&&g.h<=ratio+.001); $(name+'-value').textContent=name==='zoom'?choice.zoom.toFixed(2)+'×':Math.round(choice[name])+'%'; }
+    $('notes').value=choice.notes; $('reviewed').checked=choice.reviewed;
+    $('step-label').textContent='Cycle 1 · Step '+stage.id+' / 5'; $('phone-title').textContent=stage.title; $('phone-context').textContent=stage.context;
+    $('pixel-note').textContent=choice.mode==='fit'?'Entire picture visible · no crop':Math.round(g.rect.width*100)+'% of original width visible · about '+Math.round(stage.w*g.rect.width)+' × '+Math.round(stage.h*g.rect.height)+' source pixels';
+    document.querySelectorAll('.tab').forEach((tab,i)=>{tab.setAttribute('aria-pressed',String(i===selected));tab.querySelector('small').textContent=choices[i].reviewed?'✓ Reviewed':'Not reviewed';});
+    $('progress').textContent=choices.filter(c=>c.reviewed).length+' of 5 reviewed';
+  }
+  function edit(change) {Object.assign(choices[selected],change,{reviewed:false});save();render();}
+  $('fill').addEventListener('click',()=>edit({mode:'fill'})); $('fit').addEventListener('click',()=>edit({mode:'fit'}));
+  $('reset').addEventListener('click',()=>edit({mode:'fill',x:50,y:50,zoom:1}));
+  for (const name of ['x','y','zoom']) $(name).addEventListener('input',()=>edit({[name]:Number($(name).value)}));
+  $('notes').addEventListener('input',()=>{choices[selected].notes=$('notes').value;save();});
+  $('reviewed').addEventListener('change',()=>{choices[selected].reviewed=$('reviewed').checked;save();render();});
+  $('ratio').addEventListener('change',()=>{ratio=Number($('ratio').value);choices.forEach(c=>c.reviewed=false);save();render();});
+  $('overlay').addEventListener('change',()=>{$('phone-ui').hidden=!$('overlay').checked;});
+  $('download').addEventListener('click',()=>{
+    const data={schemaVersion:1,purpose:'Android portrait artwork review; does not modify source images',phoneAspect:{width:9,height:ratio},allReviewed:choices.every(c=>c.reviewed),steps:stages.map((s,i)=>({step:s.id,source:'5_pictures/'+s.file,sourceWidth:s.w,sourceHeight:s.h,...choices[i],normalizedVisibleRect:geometry(s,choices[i]).rect}))};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download='android-artwork-choices.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    $('status').textContent='Choices downloaded. Share the file when ready.';
+  });
+  render();
+  if (!canStore) $('status').textContent='Use Download choices to keep this review.';
+</script>
+</body>
+</html>
