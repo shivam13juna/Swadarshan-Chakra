@@ -23,6 +23,8 @@ struct CycleIntroductionView: View {
                 VStack(spacing: compact ? 22 : 30) {
                     BrandMark(image: icon)
                         .frame(width: chakraSize, height: chakraSize)
+                        // Mirror the artwork before rotating so the turn keeps its direction.
+                        .scaleEffect(x: -1, y: 1)
                         // The chakra turns one fifth, one form, while the card is shown.
                         .rotationEffect(.degrees(turned ? 72 : 0))
                         .background { BrandHalo(size: chakraSize) }
