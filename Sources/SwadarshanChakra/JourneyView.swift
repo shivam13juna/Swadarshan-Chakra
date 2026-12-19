@@ -231,38 +231,51 @@ struct JourneyView: View {
         .journeyCard(padding: cardPadding)
     }
 
-    /// The day's number, then its cycles (bottom left, in blue) and its time (bottom right).
+    /// Date and cycles share the top row; time has its own row. If those values cannot fit,
+    /// keep the exact cycle count on the second row and leave time to the selected-day summary.
     private func dayCell(_ day: Int, insights: PracticeInsights, selected: Bool, height: CGFloat) -> some View {
         let totals = insights.totals(on: day)
         let level = insights.level(forDay: day)
         let future = day > insights.today
         let dark = level >= 3
+        let date = Text("\(CivilDate(dayNumber: day).day)")
+            .font(.system(size: 11, weight: day == insights.today ? .semibold : .regular)).monospacedDigit()
+            .foregroundColor(dark ? Palette.background : Palette.ivory.opacity(future ? 0.3 : 0.85))
+            .fixedSize()
+        let cycles = CycleCount(cycles: totals.cycles, size: 9)
+            .foregroundColor(dark ? Palette.cyclesOnGold : Palette.cycles)
+            .fixedSize()
         return Button {
             selectDay(day)
         } label: {
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 7).fill(Journey.heatColor(level))
-                Text("\(CivilDate(dayNumber: day).day)")
-                    .font(.system(size: 11, weight: day == insights.today ? .semibold : .regular)).monospacedDigit()
-                    .foregroundColor(dark ? Palette.background : Palette.ivory.opacity(future ? 0.3 : 0.85))
-                    .padding(.leading, 6).padding(.top, 4)
+            Group {
                 if totals.practices > 0 {
-                    HStack(alignment: .lastTextBaseline, spacing: 2) {
-                        CycleCount(cycles: totals.cycles, size: 9)
-                            .foregroundColor(dark ? Palette.cyclesOnGold : Palette.cycles)
-                            .fixedSize()
-                        // The time has the rest of the cell, and shrinks a little before it would be cut.
-                        Text(HistoryText.compact(totals.seconds))
-                            .font(.system(size: 9, weight: .medium)).monospacedDigit()
-                            .foregroundColor(dark ? Palette.background.opacity(0.85) : Palette.ivory.opacity(0.75))
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    ViewThatFits(in: .horizontal) {
+                        VStack(alignment: .trailing, spacing: 0) {
+                            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                                date
+                                Spacer(minLength: 0)
+                                cycles
+                            }
+                            Spacer(minLength: 2)
+                            Text(HistoryText.compact(totals.seconds))
+                                .font(.system(size: 9, weight: .medium)).monospacedDigit()
+                                .foregroundColor(dark ? Palette.background.opacity(0.85) : Palette.ivory.opacity(0.75))
+                                .fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            date
+                            Spacer(minLength: 2)
+                            cycles.frame(maxWidth: .infinity, alignment: .trailing)
+                        }
                     }
-                    .padding(.horizontal, 4).padding(.bottom, 4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                } else {
+                    date.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
+            .padding(.horizontal, 3).padding(.vertical, 4)
             .frame(maxWidth: .infinity).frame(height: height)
+            .background(Journey.heatColor(level), in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7)
                 .stroke(selected ? Palette.ivory : (day == insights.today ? Palette.gold : .clear), lineWidth: selected ? 1.5 : 1))
             .contentShape(RoundedRectangle(cornerRadius: 7))

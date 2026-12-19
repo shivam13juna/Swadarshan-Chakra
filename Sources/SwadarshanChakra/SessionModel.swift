@@ -12,8 +12,9 @@ final class SessionModel: NSObject, ObservableObject {
     @Published var secondsText: String
     @Published private(set) var engine = SessionEngine()
     @Published private(set) var pauseReason = "Your practice is paused."
-    /// How meditation opens: in its own full-screen Space (the default) or as an ordinary window.
-    /// The green window button and ⌃⌘F still switch at any time without changing this.
+    /// Whether a new practice enters full screen. Opening setup always uses an ordinary window.
+    /// Keep the existing defaults key so saved choices carry over. The green button and ⌃⌘F
+    /// still switch at any time without changing this preference.
     @Published var opensInFullScreen: Bool {
         didSet { defaults.set(opensInFullScreen, forKey: "opensInFullScreen") }
     }
@@ -47,6 +48,8 @@ final class SessionModel: NSObject, ObservableObject {
     /// Puts the window away, leaving the app in the menu bar. Closing goes through close() instead.
     var hideWindow: () -> Void = {}
     var quitApplication: () -> Void = {}
+    /// Called only after Begin succeeds, never when opening setup, resuming, or changing steps.
+    var didBeginSession: () -> Void = {}
     private var timer: Timer?
     private let defaults: UserDefaults
     private let automaticTicks: Bool
@@ -188,6 +191,7 @@ final class SessionModel: NSObject, ObservableObject {
         startPractice()
         updateTimer()
         announce("Practice started. \(cycleTitle)")
+        didBeginSession()
     }
 
     var cycleTitle: String { "Cycle \(engine.currentCycle) of \(engine.configuration.cycles)" }

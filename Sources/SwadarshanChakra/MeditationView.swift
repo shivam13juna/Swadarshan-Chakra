@@ -134,10 +134,10 @@ struct MeditationView: View {
             journeyCue
             Spacer()
             Toggle(isOn: $model.opensInFullScreen) {
-                Text("Open in full screen").font(.system(size: 11)).foregroundColor(Palette.muted)
+                Text("Start sessions in full screen").font(.system(size: 11)).foregroundColor(Palette.muted)
             }
             .toggleStyle(.checkbox).controlSize(.small).tint(Palette.gold)
-            .help("Untick to open meditation in an ordinary window. The green window button or ⌃⌘F switches at any time.")
+            .help("Enter full screen when you begin a practice. Untick to practice in this window. The green window button or ⌃⌘F switches at any time.")
             .accessibilityIdentifier("open-in-full-screen")
         }
         .frame(height: Self.footerHeight)

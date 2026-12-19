@@ -920,8 +920,8 @@ function dayLabel(day, totals) {
   return `${HistoryText.dayTitle(day)}: ${HistoryText.minutes(totals.seconds)}, ${HistoryText.count(totals.cycles, "cycle")}, ${HistoryText.count(totals.practices, "practice")}`;
 }
 
-/// Always six weeks, so the card keeps its height from month to month. A day: its number; then its
-/// cycles, bottom left, in blue, and its time, bottom right.
+/// Always six weeks, so the card keeps its height from month to month. Date and cycles share
+/// the top row; duration has its own row unless the cell needs that space for the cycle count.
 const calendarCells = Array.from({ length: 42 }, () => {
   const cell = make("button", "day");
   cell.type = "button";
@@ -935,6 +935,19 @@ const calendarCells = Array.from({ length: 42 }, () => {
   byId("calendar-days").append(cell);
   return { cell, number, cycles, cyclesText: cycles.lastElementChild, time };
 });
+
+function fitCalendarCells() {
+  // Read all sizes before changing classes. Hidden duration still measures at its natural width,
+  // so widening the window can restore it without alternating between layouts.
+  const layouts = calendarCells.map(({ cell, number, cycles, time }) => {
+    if (!cell.clientWidth || cell.classList.contains("is-blank") || cycles.hidden) return [cell, false];
+    const style = getComputedStyle(cell);
+    const available = cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const topWidth = number.getBoundingClientRect().width + cycles.getBoundingClientRect().width + parseFloat(style.columnGap);
+    return [cell, topWidth > available || time.getBoundingClientRect().width > available];
+  });
+  for (const [cell, compact] of layouts) cell.classList.toggle("is-compact", compact);
+}
 
 const trendChart = byId("trend-chart");
 const trendBars = Array.from({ length: PracticeInsights.weeksShown }, () => {
@@ -1045,11 +1058,13 @@ function renderCalendar() {
     cell.setAttribute("aria-pressed", String(day === selected));
     setText(number, String(offset + 1));
     cycles.hidden = totals.practices === 0;
+    time.hidden = totals.practices === 0;
     setText(cyclesText, String(totals.cycles));
     setText(time, HistoryText.compact(totals.seconds));
     cell.setAttribute("aria-label", dayLabel(day, totals));
     cell.title = totals.practices === 0 ? "" : dayLabel(day, totals);
   });
+  fitCalendarCells();
 
   setText(dayDetail, selected == null ? "Select a day to see its sessions." : dayLabel(selected, insights.totals(selected)));
 }
@@ -1815,6 +1830,8 @@ syncInputs();
 render();
 new ResizeObserver(() => layoutOrbit()).observe(orbit);
 new ResizeObserver(() => sizeTrendBars()).observe(trendChart);
+new ResizeObserver(fitCalendarCells).observe(byId("calendar-days"));
+document.fonts.ready.then(fitCalendarCells);
 
 // Fetch the full pictures once the page is idle, unless the visitor has asked to save data.
 if (!navigator.connection?.saveData) {

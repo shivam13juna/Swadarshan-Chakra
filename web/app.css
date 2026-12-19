@@ -1550,11 +1550,18 @@ button { cursor: pointer; }
   text-transform: uppercase;
 }
 
-/* A day: its number; then its cycles, bottom left, in blue, and its time, bottom right. */
+/* Date and cycles share the top row; duration has a separate row beneath them. */
 .day {
-  position: relative;
+  container: calendar-day / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-rows: auto auto;
+  column-gap: 3px;
+  align-content: space-between;
+  align-items: baseline;
   height: 40px;
-  padding: 0;
+  min-width: 0;
+  padding: 4px 3px;
   border: 0;
   border-radius: 7px;
   background: rgba(245, 237, 217, 0.045);
@@ -1563,12 +1570,13 @@ button { cursor: pointer; }
   font-variant-numeric: tabular-nums;
 }
 
-.day-number { position: absolute; top: 4px; left: 6px; line-height: 1.2; }
+.day-number { grid-column: 1; grid-row: 1; width: max-content; line-height: 1.2; }
 
 .day-cycles {
-  position: absolute;
-  bottom: 4px;
-  left: 4px;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  width: max-content;
   font-size: 9px;
   font-weight: 600;
   line-height: 1.2;
@@ -1577,14 +1585,25 @@ button { cursor: pointer; }
 .day-cycles .cycle-icon { stroke-width: 2.6; }
 
 .day-time {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: end;
+  width: max-content;
   color: rgba(245, 237, 217, 0.75);
   font-size: 9px;
   font-weight: 500;
   line-height: 1.2;
   white-space: nowrap;
+}
+
+/* Measured against each cell's actual text, including days with three-digit cycle totals. */
+.day.is-compact .day-cycles { grid-column: 1 / -1; grid-row: 2; }
+.day.is-compact .day-time { visibility: hidden; }
+
+/* On the smallest phones, keep the exact blue count legible before keeping its decorative arrow. */
+@container calendar-day (max-width: 28px) {
+  .day-cycles .cycle-icon { display: none; }
+  .day-cycles { gap: 0; }
 }
 
 /* From an empty day or hour to a full one: faint ivory, then four depths of gold (Journey.heatColor). */
@@ -1746,7 +1765,6 @@ button { cursor: pointer; }
 
 @container journey (max-width: 479px) {
   .day { height: 50px; }
-  .day-cycles { bottom: 18px; }
   .journey-top { flex-wrap: wrap; }
   .backup { margin-left: auto; }
   .session > summary { gap: 8px; }

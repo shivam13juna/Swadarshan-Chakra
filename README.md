@@ -158,7 +158,7 @@ Press <kbd>Return</kbd> to practice again.
 Only completed cycles and their time are saved, including checkpoints during practice. An unfinished cycle contributes nothing to history, totals, or averages, even if it lasted more than a minute. Going back into a completed cycle removes that cycle and its time until it completes again; with no completed cycles, the entry disappears. Earlier history and imported backups remain readable as recorded. History follows the chakra and practice settings in one continuous scroll, beginning just below the opening screen, which ends at its footer. A gold divider, a quieter background, and the **Your practice history** heading mark the transition. Scroll down, click **Today** or **Scroll to your history**, or press <kbd>⌘</kbd> <kbd>J</kbd> (<kbd>J</kbd> on the web). The practice controls scroll away with the opening section. History appears below the session summary after a practice ends too.
 
 - **Summary:** time practiced today and in the last 7 and 30 days, with comparisons to the previous periods. **Average per cycle** divides total practice time by all completed cycles in practices begun in the last seven calendar days, including today; timed, freestyle, manually added, and sessions ended early all contribute. Its label reads **Per cycle · last 7 days**, with minutes and seconds shown, and it displays a dash when no cycles were completed in that period. Lifetime time, practices, and cycles appear beneath the section title.
-- **Calendar and sessions:** the calendar is beside a list of recent sessions, newest first. Select a day to filter the list, **All dates** to return, or **Show more sessions** to reach older entries. Expand a session to see its mode, completion status, device, and time spent in each form across all cycles, when that breakdown was saved. A day with no sessions says so.
+- **Calendar and sessions:** the calendar is beside a list of recent sessions, newest first. Each day shows its date and cycle count across the top, with duration below. Narrow cells prioritize the cycle count and leave duration in the selected-day summary and tooltip. Select a day to filter the list, **All dates** to return, or **Show more sessions** to reach older entries. Expand a session to see its mode, completion status, device, and time spent in each form across all cycles, when that breakdown was saved. A day with no sessions says so.
 - **Patterns:** below the sessions, your current and best streaks, followed by your last twelve weeks and whether your practice is rising, steady, or easing off, from the last four weeks against the four before.
 - **When you practice:** the hours of the week you tend to practice, over the last twelve weeks. Notes beside it name your quietest part of the day, a good time for another cycle, and count the mornings you practiced at amrit vela, between 3 and 5 am.
 
@@ -176,7 +176,7 @@ The **Backups** menu beside the history title contains **Import backup…** and 
 
 ## Full screen or a window
 
-Meditation opens in full screen, so nothing else competes for your attention. If you'd rather use an ordinary window, untick **Open in full screen** at the bottom of the setup screen.
+Opening the app from the menu bar shows setup in an ordinary window. **Start sessions in full screen**, at the bottom of setup, enters full screen when you press **Begin meditation**. Untick it to practice in the same window. Your choice is remembered for future sessions. A session begun from a window returns to that window when it finishes or you end it early; one begun from an already-fullscreen window keeps that mode.
 
 You can also switch at any time, as in any Mac app: click the green window button (in full screen, move your pointer to the top of the screen to reveal it), choose **View ▸ Enter Full Screen**, or press <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>F</kbd>.
 
@@ -230,7 +230,8 @@ The app also has built-in checks:
 APP="dist/Swadarshan Chakra.app/Contents/MacOS/SwadarshanChakra"
 "$APP" --verify-resources            # the packaged app decodes all five pictures
 "$APP" --verify-timer                # live cycle card, step cards, 12-second step, and step bar; about 23 s, off screen
-"$APP" --smoke-test                  # drives the real full-screen window; about 45 s, takes over the screen
+"$APP" --smoke-test                  # drives the real full-screen window and practice controls; takes over the screen
+"$APP" --smoke-test-window           # windowed setup, session full screen, completion/early-end restoration
 "$APP" --render-previews <folder>    # renders every screen to PNG, as used for the screenshots here, and a sample backup
 "$APP" --verify-backup <file>        # reads a backup as Import Backup does, and says what it holds; nothing is saved
 "$APP" --verify-history              # practices through the app's own model, kept in a temporary file; off screen, about a second

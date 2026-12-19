@@ -54,6 +54,7 @@ enum MenuBarItem {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private var cyclesWatch: AnyCancellable?
+    private var sessionWatch: AnyCancellable?
     private var window: MeditationWindow?
     private var model: SessionModel!
     private var artwork: ArtworkLibrary!
@@ -61,9 +62,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private enum FullScreenTransition { case entering, exiting }
     private var fullScreenTransition: FullScreenTransition?
     private var wantsMeditationVisible = false
-    /// Set when the window opens with "Open in full screen" ticked, and cleared once that entry
-    /// starts. Leaving full screen later (green button, ⌃⌘F) is never undone by a focus change.
-    private var fullScreenOnOpen = false
+    /// A new practice can request full screen once. Opening setup or bringing an existing practice
+    /// forward never makes that request; leaving full screen manually stays respected on refocus.
+    private var fullScreenOnSessionStart = false
+    private var sessionStartedWindowed: Bool?
+    private var returnToWindowAfterSession = false
+    private struct DisplayLayout: Equatable {
+        let id: Int
+        let frame: NSRect
+        let scale: CGFloat
+    }
+    private var displayLayout: [DisplayLayout] = []
+    private var currentDisplayLayout: [DisplayLayout] {
+        NSScreen.screens.map {
+            DisplayLayout(id: ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue ?? 0,
+                          frame: $0.frame, scale: $0.backingScaleFactor)
+        }.sorted { $0.id < $1.id }
+    }
     private var quitting = false
     /// Absences that can leave the window in front: each begins with its first notification and ends
     /// with its second. Screen locking is announced to every app; the others come from the workspace.
@@ -180,7 +195,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return
         }
-        let smokeTest = CommandLine.arguments.contains("--smoke-test")
+        let smokeTest = CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--smoke-test-window")
+        if smokeTest { UserDefaults.standard.removePersistentDomain(forName: "com.swadarshan.chakra.smoke") }
         // The smoke test keeps its practices in memory, away from the practitioner's own history.
         model = SessionModel(defaults: smokeTest ? UserDefaults(suiteName: "com.swadarshan.chakra.smoke")! : .standard,
                              store: smokeTest ? nil : .standard())
@@ -189,6 +205,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSWindow.allowsAutomaticWindowTabbing = false
         model.hideWindow = { [weak self] in self?.hideMeditation() }
         model.quitApplication = { [weak self] in self?.quitting = true; NSApp.terminate(nil) }
+        model.didBeginSession = { [weak self] in
+            guard let self else { return }
+            self.sessionStartedWindowed = self.returnToWindowAfterSession || self.fullScreenTransition == .exiting
+                || self.window?.styleMask.contains(.fullScreen) != true
+            self.returnToWindowAfterSession = false
+            self.fullScreenOnSessionStart = self.model.opensInFullScreen
+            // Let the cycle card render before AppKit starts its asynchronous Space transition.
+            DispatchQueue.main.async { [weak self] in self?.updateFullScreenPresentation() }
+        }
+        sessionWatch = model.$engine.map(\.phase).removeDuplicates().sink { [weak self] phase in
+            guard phase == .ready || phase == .complete else { return }
+            self?.sessionFinished()
+        }
         configureStatusItem()
         configureApplicationMenu()
         observeLifecycle()
@@ -297,9 +326,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func showMeditation() {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
-        // Opening (rather than bringing forward a window already in use) applies the setting.
-        let opening = !wantsMeditationVisible
-        if opening { fullScreenOnOpen = model.opensInFullScreen }
         wantsMeditationVisible = true
         // Own activation and the full-screen Space while a window is open, just like
         // a normal Mac app. Return to a menu-bar-only utility after closing it.
@@ -326,11 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.delegate = self
             self.window = window
         }
-        // AppKit owns the frame while entering or occupying its native full-screen Space. Full screen
-        // opens on the display under the pointer; an ordinary window keeps the size and place it was given.
-        if fullScreenOnOpen && fullScreenTransition == nil && !window.styleMask.contains(.fullScreen) {
-            window.setFrame(screen.visibleFrame, display: true)
-        }
+        // Keep the window's size and position. Full screen is requested only when a practice begins.
         model.beginNewDayIfNeeded()
         updateWindowContent()
         if NSApp.isHidden { NSApp.unhide(nil) }
@@ -340,7 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Remove text-field focus so Return can begin, while Tab still reaches every setup control.
         window.makeFirstResponder(window.contentView)
         // Finish activation before requesting the asynchronous Space transition.
-        DispatchQueue.main.async { [weak self] in self?.enterFullScreenIfNeeded() }
+        DispatchQueue.main.async { [weak self] in self?.updateFullScreenPresentation() }
     }
 
     /// Closing: the practice ends (see SessionModel.close), then the window goes and the app stays in the menu bar.
@@ -380,7 +402,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         wantsMeditationVisible = false
         model?.windowVisible = false
         updatePresence()
-        fullScreenOnOpen = false
+        fullScreenOnSessionStart = false
+        returnToWindowAfterSession = false
+        sessionStartedWindowed = nil
         guard let window, fullScreenTransition == nil else { return }
         if window.styleMask.contains(.fullScreen) {
             fullScreenTransition = .exiting
@@ -408,10 +432,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return max(0, window.frame.height - window.contentLayoutRect.height)
     }
 
-    private func enterFullScreenIfNeeded() {
-        guard fullScreenOnOpen, wantsMeditationVisible, fullScreenTransition == nil, let window,
-              window.isKeyWindow, !window.styleMask.contains(.fullScreen) else { return }
-        fullScreenOnOpen = false
+    private func sessionFinished() {
+        guard let startedWindowed = sessionStartedWindowed else { return }
+        sessionStartedWindowed = nil
+        fullScreenOnSessionStart = false
+        returnToWindowAfterSession = startedWindowed
+        // @Published emits before the new phase is stored; apply window changes on the next turn.
+        DispatchQueue.main.async { [weak self] in self?.updateFullScreenPresentation() }
+    }
+
+    private func updateFullScreenPresentation() {
+        if returnToWindowAfterSession {
+            guard wantsMeditationVisible, fullScreenTransition == nil, let window else { return }
+            returnToWindowAfterSession = false
+            if window.styleMask.contains(.fullScreen) {
+                fullScreenTransition = .exiting
+                window.toggleFullScreen(nil)
+            }
+            return
+        }
+        guard fullScreenOnSessionStart else { return }
+        guard wantsMeditationVisible, model.engine.phase != .ready, model.engine.phase != .complete else {
+            fullScreenOnSessionStart = false
+            return
+        }
+        guard fullScreenTransition == nil, let window, window.isKeyWindow else { return }
+        // Consume the request even if the practitioner already entered full screen manually.
+        fullScreenOnSessionStart = false
+        guard !window.styleMask.contains(.fullScreen) else { return }
         fullScreenTransition = .entering
         window.toggleFullScreen(nil)
     }
@@ -425,6 +473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillEnterFullScreen(_ notification: Notification) {
+        fullScreenOnSessionStart = false
         fullScreenTransition = .entering
     }
 
@@ -432,6 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         fullScreenTransition = nil
         updateWindowContent()
         if !wantsMeditationVisible { hideMeditation() }
+        else { updateFullScreenPresentation() }
     }
 
     func windowWillExitFullScreen(_ notification: Notification) {
@@ -498,7 +548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         updatePresence()
         model?.accountController?.syncNow()
-        DispatchQueue.main.async { [weak self] in self?.enterFullScreenIfNeeded() }
+        DispatchQueue.main.async { [weak self] in self?.updateFullScreenPresentation() }
     }
     func windowDidResignKey(_ notification: Notification) {
         logSmokeLifecycle("Window resigned key")
@@ -512,7 +562,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         if wantsMeditationVisible && window?.isVisible == true { window?.makeKeyAndOrderFront(nil) }
         updatePresence()
-        DispatchQueue.main.async { [weak self] in self?.enterFullScreenIfNeeded() }
+        DispatchQueue.main.async { [weak self] in self?.updateFullScreenPresentation() }
     }
 
     /// The practitioner is with the practice while its window is in front and the Mac is awake and
@@ -579,6 +629,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func observeLifecycle() {
+        displayLayout = currentDisplayLayout
         let workspace = NSWorkspace.shared.notificationCenter
         for (begins, ends) in Self.workspaceAbsences {
             for name in [begins, ends] {
@@ -599,14 +650,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func logSmokeLifecycle(_ event: String) {
-        guard CommandLine.arguments.contains("--smoke-test") else { return }
+        guard CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--smoke-test-window") else { return }
         print("LIFECYCLE \(event)")
         fflush(stdout)
     }
 
     @objc private func screensChanged() {
+        let next = currentDisplayLayout
+        let displayChanged = next != displayLayout
+        displayLayout = next
         guard let window, window.isVisible else { return }
-        pauseForAbsence()
+        // Native full-screen entry also changes screen parameters when the menu bar/Dock hide.
+        // Only a display, resolution, or scale change is an absence; entering practice is not.
+        if displayChanged { pauseForAbsence() }
         // Keep an ordinary window's chosen size; only bring it back if its display went away.
         if fullScreenTransition == nil && !window.styleMask.contains(.fullScreen) && window.screen == nil,
            let screen = NSScreen.main {
@@ -1033,15 +1089,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             @MainActor func awaitWindowed() async throws {
                 for _ in 0..<60 {
-                    if window?.isVisible == true, window?.styleMask.contains(.fullScreen) == false,
-                       fullScreenTransition == nil { return }
+                    if window?.isKeyWindow == true, NSApp.isActive, window?.styleMask.contains(.fullScreen) == false,
+                       fullScreenTransition == nil, !fullScreenOnSessionStart, !returnToWindowAfterSession { return }
                     try await settle(100)
                 }
                 throw NSError(domain: "SmokeTest", code: 4, userInfo: [NSLocalizedDescriptionKey: "Leaving full screen timed out"])
             }
             @MainActor func awaitHidden() async throws {
                 for _ in 0..<60 {
-                    if window?.isVisible == false && fullScreenTransition == nil { return }
+                    if window?.isVisible == false && fullScreenTransition == nil {
+                        // Let the accessory-policy activation change finish before simulating a reopen.
+                        try await settle(400)
+                        return
+                    }
                     try await settle(100)
                 }
                 throw NSError(domain: "SmokeTest", code: 3, userInfo: [NSLocalizedDescriptionKey: "Native full-screen close timed out"])
@@ -1055,7 +1115,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 else { _ = routeKey(event) }
             }
             do {
+                try await awaitWindowed()
+                try await settle(800)
+                try require(model.opensInFullScreen && model.engine.phase == .ready
+                            && window?.styleMask.contains(.fullScreen) == false,
+                            "Launch opens setup in a window even with session full screen enabled")
+                let windowedFrame = window?.frame
+                model.cyclesText = "1"
+                model.minutesText = "1"
+                model.secondsText = "00"
+                model.begin()
                 try await awaitFullScreen()
+                try require(model.engine.phase == .running && model.engine.currentCycle == 1,
+                            "Begin enters full screen with the practice running (phase=\(model.engine.phase), introduction=\(model.engine.introductionRemaining), present=\(model.engine.isPresent))")
                 try await settle(400)
                 print("Full-screen state: active=\(NSApp.isActive), appOptions=\(NSApp.presentationOptions.rawValue), systemOptions=\(NSApp.currentSystemPresentationOptions.rawValue), menuVisible=\(NSMenu.menuBarVisible())")
                 try require(window?.isKeyWindow == true, "Full-screen window becomes key")
@@ -1076,30 +1148,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try await awaitWindowed()
                 try require(wantsMeditationVisible && window?.isKeyWindow == true,
                             "Leaving full screen keeps meditation open in an ordinary window")
+                try require(window?.frame == windowedFrame, "Leaving full screen restores the setup window's size and position")
                 window?.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: true)
                 try await settle(800)
                 try require(window?.styleMask.contains(.fullScreen) == false,
                             "Focus changes do not force full screen back")
+                model.pause()
+                model.resume()
+                model.request(.restart)
+                model.confirm()
+                showMeditation()
+                try await settle(800)
+                try require(model.engine.phase == .running && window?.styleMask.contains(.fullScreen) == false,
+                            "Resume, Restart, and bringing a practice forward respect a manual full-screen exit")
                 window?.toggleFullScreen(nil)
                 try await awaitFullScreen()
                 model.opensInFullScreen = false
-                hideMeditation()
+                model.close()
                 try await awaitHidden()
                 showMeditation()
                 try await awaitWindowed()
+                model.begin()
                 try await settle(800)
-                try require(window?.styleMask.contains(.fullScreen) == false,
-                            "With Open in full screen unticked, meditation opens in a window")
+                try require(model.engine.phase == .running && window?.styleMask.contains(.fullScreen) == false,
+                            "With session full screen unticked, Begin keeps the practice in its window (phase=\(model.engine.phase), active=\(NSApp.isActive), key=\(window?.isKeyWindow == true))")
+                for _ in 0..<10 { model.nextStage() }
+                try await awaitWindowed()
+                try require(model.engine.phase == .complete && !returnToWindowAfterSession,
+                            "A windowed practice also finishes in its window")
+                model.close()
+                try await awaitHidden()
                 model.opensInFullScreen = true
-                hideMeditation()
+                statusItem.button?.performClick(nil)
+                try await awaitWindowed()
+                try await settle(400)
+                try require(model.engine.phase == .ready && window?.styleMask.contains(.fullScreen) == false,
+                            "The menu bar opens setup in a window with session full screen ticked")
+
+                model.begin()
+                try await awaitFullScreen()
+                for _ in 0..<10 { model.nextStage() }
+                try await awaitWindowed()
+                try require(model.engine.phase == .complete && window?.frame == windowedFrame,
+                            "Finishing a full-screen session restores the original window and shows completion")
+                model.practiceAgain()
+                model.cyclesText = "3"
+                model.begin()
+                try await awaitFullScreen()
+                model.endAfterCurrentCycle()
+                for _ in 0..<10 { model.nextStage() }
+                try await awaitWindowed()
+                try require(model.engine.phase == .complete && model.engine.completedCycles == 1,
+                            "End after this cycle returns to the original window")
+                model.practiceAgain()
+                model.begin()
+                try await awaitFullScreen()
+                model.request(.end)
+                model.confirm()
+                try await awaitWindowed()
+                try require(model.engine.phase == .ready,
+                            "End now returns to the original window")
+                model.practiceAgain()
+                model.cyclesText = "1"
+                window?.toggleFullScreen(nil)
+                try await awaitFullScreen()
+                model.begin()
+                for _ in 0..<10 { model.nextStage() }
+                try await settle(400)
+                try require(model.engine.phase == .complete && window?.styleMask.contains(.fullScreen) == true,
+                            "A session begun from an already-fullscreen window preserves that mode")
+                model.practiceAgain()
+                window?.toggleFullScreen(nil)
+                try await awaitWindowed()
+
+                // A close before the queued entry runs must not create a fullscreen setup window later.
+                model.begin()
+                model.close()
                 try await awaitHidden()
                 showMeditation()
-                try await awaitFullScreen()
-                try require(window?.styleMask.contains(.fullScreen) == true,
-                            "With Open in full screen ticked, meditation opens in full screen")
-                try await settle(400)
-                key(49, " ", posted: true)
+                try await awaitWindowed()
+                try require(model.engine.phase == .ready && !fullScreenOnSessionStart && !returnToWindowAfterSession,
+                            "Closing before full-screen entry cancels both pending presentation requests")
+                if CommandLine.arguments.contains("--smoke-test-window") {
+                    model.close()
+                    try await awaitHidden()
+                    print("Native window lifecycle smoke test passed.")
+                    UserDefaults.standard.removePersistentDomain(forName: "com.swadarshan.chakra.smoke")
+                    quitting = true
+                    NSApp.terminate(nil)
+                    return
+                }
+                // Setup passes Space to its focused control; check the router without activating
+                // whichever button SwiftUI has focused after the preceding reopen.
+                key(49, " ")
                 try await settle()
                 try require(model.engine.phase == .ready, "Space does not start setup")
                 model.cyclesText = "0"
@@ -1113,10 +1255,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 model.secondsText = "60"
                 model.begin()
                 try require(model.engine.phase == .ready && !model.secondsValid, "Seconds outside 0–59 are rejected")
+                try await settle(400)
+                try require(!fullScreenOnSessionStart && window?.styleMask.contains(.fullScreen) == false,
+                            "Invalid Begin attempts never request full screen")
                 model.minutesText = "1"
                 model.secondsText = "00"
                 key(36, "\r", posted: true)
-                try await settle()
+                try await awaitFullScreen()
                 try require(model.engine.phase == .running, "Return activates Begin")
                 try require(model.engine.isIntroducingCycle && model.engine.currentCycle == 1,
                             "Practice opens with the Cycle 1 card")
@@ -1124,24 +1269,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                             "One minute per step produces a five-minute cycle")
                 model.pause()
                 model.practiceAgain()
+                try await awaitWindowed()
                 model.cyclesText = "3"
                 model.setTimingMode(.total)
                 try require(model.minutesText == "15" && model.secondsText == "00",
                             "Switching to total time keeps the same practice")
                 model.minutesText = "10"
                 model.begin()
+                try await awaitFullScreen()
                 try require(model.engine.configuration.secondsPerStage == 40 && model.engine.configuration.plannedSeconds == 600,
                             "Ten minutes for three cycles gives each step 40 seconds")
                 model.pause()
                 model.practiceAgain()
+                try await awaitWindowed()
                 model.setTimingMode(.perStep)
                 try require(model.minutesText == "0" && model.secondsText == "40", "Switching back shows 40 seconds per step")
                 model.setTimingMode(.freestyle)
                 model.begin()
+                try await awaitFullScreen()
                 try require(model.engine.phase == .running && !model.engine.configuration.isTimed,
                             "Freestyle begins a practice with no timer")
                 model.pause()
                 model.practiceAgain()
+                try await awaitWindowed()
                 model.setTimingMode(.perStep)
                 try require(model.minutesText == "0" && model.secondsText == "40",
                             "Choosing a timer after freestyle brings the same time back")
@@ -1149,6 +1299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 model.secondsText = "00"
                 model.cyclesText = "2"
                 model.begin()
+                try await awaitFullScreen()
                 key(49, " ")
                 try await settle()
                 try require(!model.engine.isIntroducingCycle && model.engine.stageIndex == 0 && model.engine.remainingSeconds == 60,
@@ -1168,6 +1319,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 key(49, " ")
                 try await settle()
                 try require(model.engine.stageIndex == 1 && model.engine.isIntroducingStage, "Space moves on again")
+                key(49, " ")
+                try await settle()
+                try require(!model.engine.isIntroducing, "Pause timing is checked on step artwork, after its card")
                 let practicedBeforePause = model.engine.activeSeconds
                 key(53, "\u{1b}")
                 try await settle()
@@ -1233,10 +1387,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try require(model.engine.phase == .ready && NSApp.activationPolicy() == .accessory,
                             "Closing during a practice ends it and leaves the menu-bar-only utility")
                 statusItem.button?.performClick(nil)
-                try await awaitFullScreen()
+                try await awaitWindowed()
                 try require(window?.isVisible == true && model.engine.phase == .ready,
-                            "The menu bar then opens the setup screen in native full screen")
+                            "The menu bar reopens setup in an ordinary window after closing a full-screen practice")
                 model.begin()
+                try await awaitFullScreen()
                 try require(model.engine.isIntroducingCycle && model.engine.currentCycle == 1,
                             "A new practice begins with the Cycle 1 card")
                 key(49, " ")
@@ -1258,6 +1413,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                 }
                 try require(model.engine.phase == .complete, "Final Stage 5 completes the session")
+                try await awaitWindowed()
                 try require(model.engine.activeSeconds < model.engine.configuration.plannedSeconds,
                             "Completion reports shortened active practice time")
                 key(49, " ")
@@ -1268,17 +1424,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try require(model.engine.phase == .complete, "⌘Z leaves a finished practice finished")
                 model.practiceAgain()
                 try require(model.engine.phase == .ready, "Practice Again returns to setup")
+                window?.toggleFullScreen(nil)
+                try await awaitFullScreen()
                 hideMeditation()
                 showMeditation()
-                try await awaitFullScreen()
+                try await awaitWindowed()
                 try require(model.engine.phase == .ready && window?.isVisible == true,
-                            "Reopening during a full-screen exit restores the window")
+                            "Reopening during a full-screen exit restores setup in a window")
                 // Esc on setup closes too; the menu bar brings the window back.
                 key(53, "\u{1b}")
                 try await awaitHidden()
                 try require(NSApp.activationPolicy() == .accessory, "Esc on setup closes to the menu bar")
                 statusItem.button?.performClick(nil)
-                try await awaitFullScreen()
+                try await awaitWindowed()
                 try require(window?.isVisible == true && model.engine.phase == .ready,
                             "The menu bar reopens setup after Esc")
                 // A click into a setup field selects its whole value, so typing replaces it.

@@ -33,6 +33,7 @@ enum PreviewRenderer {
                     ("medium-summary", 1280, 800), ("wide-summary", 2560, 1440), ("steps-summary", 1440, 900),
                     ("menu-bar", 420, 64),
                     ("journey", 1440, 900), ("compact-journey", 1024, 640), ("wide-journey", 2560, 1440),
+                    ("compact-journey-busy", 1024, 900),
                     ("journey-empty", 1440, 900), ("ready-empty", 1440, 900), ("manual-practice", 520, 560),
                     ("account-welcome", 480, 406), ("account-migration", 480, 698),
                     ("account-synced", 480, 336), ("account-settings", 480, 568),
@@ -218,10 +219,20 @@ enum PreviewRenderer {
     private static func makeSessionModel(_ name: String) -> SessionModel {
         let setupScreens = ["ready", "compact-ready", "invalid", "long-duration", "zero-duration",
                             "total-time", "compact-total-time", "total-time-too-short", "freestyle", "compact-freestyle",
-                            "journey", "compact-journey", "wide-journey", "journey-empty", "ready-empty"]
+                            "journey", "compact-journey", "compact-journey-busy", "wide-journey", "journey-empty", "ready-empty"]
         let defaults = UserDefaults(suiteName: "com.swadarshan.chakra.previews")!
         // Every capture shows the same history, on the same day, with weeks that begin on Monday.
-        let history = name.hasSuffix("-empty") ? PracticeHistory() : sampleHistory
+        var history = name.hasSuffix("-empty") ? PracticeHistory() : sampleHistory
+        if name == "compact-journey-busy" {
+            // A three-digit cycle total exercises the calendar's narrow-cell fallback; nearby
+            // two-digit counts and long durations must still fit without touching each other.
+            for (offset, cycles) in [(0, 108), (1, 18), (2, 16)] {
+                let start = PracticeTime(sampleNow.addingTimeInterval(Double(-offset * 86400)))!
+                history.upsert(PracticeRecord(id: "calendar-busy-\(offset)", start: start,
+                    seconds: cycles * 150, cycles: cycles, planned: cycles, timing: .freestyle,
+                    steps: nil, device: "mac")!)
+            }
+        }
         func SessionModel(defaults: UserDefaults, automaticTicks: Bool, initialEngine: SessionEngine) -> SwadarshanChakra.SessionModel {
             // A finished practice is kept as the app keeps it, ending a minute and a half ago, among the day's others.
             var kept = history
