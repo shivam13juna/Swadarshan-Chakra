@@ -1,0 +1,4 @@
+<resources>
+    <!-- The website's background (#070A15, its theme-color). -->
+    <color name="night">#FF070A15</color>
+</resources>

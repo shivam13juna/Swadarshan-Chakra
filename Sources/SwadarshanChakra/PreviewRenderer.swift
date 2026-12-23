@@ -34,6 +34,7 @@ enum PreviewRenderer {
                     ("menu-bar", 420, 64),
                     ("journey", 1440, 900), ("compact-journey", 1024, 640), ("wide-journey", 2560, 1440),
                     ("compact-journey-busy", 1024, 900),
+                    ("journey-full", 1440, 2240), ("compact-journey-full", 1024, 2760), ("wide-journey-full", 2560, 1800),
                     ("journey-empty", 1440, 900), ("ready-empty", 1440, 900), ("manual-practice", 520, 560),
                     ("account-welcome", 480, 406), ("account-migration", 480, 698),
                     ("account-synced", 480, 336), ("account-settings", 480, 568),
@@ -63,6 +64,17 @@ enum PreviewRenderer {
                             needsMigration: name == "account-migration", practices: records)
                         root = AnyView(AccountPanel(data: data, image: artwork.brandIcon, selected: .constant(Set(records.map(\.id))),
                             initiallyExpanded: name == "account-settings", action: { _ in }).frame(width: width, height: height).background(Palette.panel))
+                    } else if name.hasSuffix("journey-full") {
+                        // The whole history at once: a practice open, its table, and the three trend charts.
+                        // The compact one opens a practice kept before each cycle's times were.
+                        let records = model.history.records
+                        let open = name == "compact-journey-full"
+                            ? records.last { $0.cycleSteps == nil && $0.cycles > 1 }?.id : records.last?.id
+                        let padding: CGFloat = name == "compact-journey-full" ? 24 : 32
+                        root = AnyView(JourneyView(model: model, width: width - 2 * padding, compact: name.hasPrefix("compact"),
+                                                   expandedOnAppear: open,
+                                                   measureOnAppear: name == "wide-journey-full" ? .cycles : nil)
+                            .padding(padding).frame(width: width, height: height, alignment: .top).background(Palette.background))
                     } else if name == "manual-practice" {
                         root = AnyView(ManualPracticeView(model: model, onSave: { _ in }).frame(width: width, height: height).background(Palette.panel))
                     } else { root = AnyView(MeditationView(model: model, artwork: artwork)) }
@@ -188,9 +200,17 @@ enum PreviewRenderer {
             let date = CivilDate(dayNumber: day)
             let start = String(format: "%04d-%02d-%02dT%02d:%02d:%02d+05:30", date.year, date.month, date.day,
                                hour, random(60), random(60))
+            // The last three weeks keep each cycle's step times, a little uneven, each cycle's total as planned;
+            // earlier practices were kept before they were.
+            let shifts = [18, -12, 7, -20, 7]
+            let rows = today - day < 21 ? (0..<cycles).map { cycle in
+                (0..<5).map { step in perStep + shifts[(step + cycle + records.count) % 5] }
+            } : nil
+            let steps = rows.map { rows in (0..<5).map { step in rows.reduce(0) { $0 + $1[step] } } }
+                ?? Array(repeating: cycles * perStep, count: 5)
             records.append(PracticeRecord(id: "sample-\(records.count + 1)", start: PracticeTime(start)!,
                                           seconds: cycles * 5 * perStep, cycles: cycles, planned: cycles, timing: .perStep,
-                                          steps: Array(repeating: cycles * perStep, count: 5), device: device)!)
+                                          steps: steps, cycleSteps: rows, device: device)!)
         }
         for offset in stride(from: 97, through: 0, by: -1) {
             let day = today - offset
@@ -219,7 +239,10 @@ enum PreviewRenderer {
     private static func makeSessionModel(_ name: String) -> SessionModel {
         let setupScreens = ["ready", "compact-ready", "invalid", "long-duration", "zero-duration",
                             "total-time", "compact-total-time", "total-time-too-short", "freestyle", "compact-freestyle",
-                            "journey", "compact-journey", "compact-journey-busy", "wide-journey", "journey-empty", "ready-empty"]
+                            "journey", "compact-journey", "compact-journey-busy", "wide-journey", "journey-empty", "ready-empty",
+                            "journey-full", "compact-journey-full", "wide-journey-full"]
+        // Every capture starts from a new install's settings: freestyle, one cycle, a minute per step entered.
+        UserDefaults.standard.removePersistentDomain(forName: "com.swadarshan.chakra.previews")
         let defaults = UserDefaults(suiteName: "com.swadarshan.chakra.previews")!
         // Every capture shows the same history, on the same day, with weeks that begin on Monday.
         var history = name.hasSuffix("-empty") ? PracticeHistory() : sampleHistory
@@ -232,6 +255,11 @@ enum PreviewRenderer {
                     seconds: cycles * 150, cycles: cycles, planned: cycles, timing: .freestyle,
                     steps: nil, device: "mac")!)
             }
+        }
+        if name == "compact-journey-full", let older = history.records.dropLast(2).last {
+            // A recent practice as an older version kept it: all its cycles together, not each one.
+            history.upsert(PracticeRecord(id: older.id, start: older.start, seconds: older.seconds, cycles: older.cycles,
+                                          planned: older.planned, timing: older.timing, steps: older.steps, device: older.device)!)
         }
         func SessionModel(defaults: UserDefaults, automaticTicks: Bool, initialEngine: SessionEngine) -> SwadarshanChakra.SessionModel {
             // A finished practice is kept as the app keeps it, ending a minute and a half ago, among the day's others.
@@ -334,6 +362,8 @@ enum PreviewRenderer {
             }
         }
         let model = SessionModel(defaults: defaults, automaticTicks: false, initialEngine: engine)
+        // Setup opens in freestyle; these captures show the time entered for each step.
+        if ["invalid", "long-duration", "zero-duration"].contains(name) { model.setTimingMode(.perStep) }
         if name == "invalid" { model.cyclesText = "0"; model.minutesText = "1.5" }
         if name == "long-duration" { model.cyclesText = "107"; model.minutesText = "119"; model.secondsText = "59" }
         if name == "zero-duration" { model.minutesText = "0"; model.secondsText = "00" }

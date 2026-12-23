@@ -1,12 +1,22 @@
 import Foundation
 
 public enum SessionPreferences {
-    /// The practice last begun: freestyle, or timed as last entered.
+    /// The practice last begun: freestyle, or timed as last entered. Freestyle until a timed practice is begun.
     public static func load(from defaults: UserDefaults) -> SessionConfiguration {
         let timed = loadTimed(from: defaults)
-        guard defaults.bool(forKey: "freestyle") else { return timed }
+        guard defaults.object(forKey: "freestyle") as? Bool ?? true else { return timed }
         return try! SessionConfiguration(freestyleCycles: timed.cycles)
     }
+
+    /// Freestyle became the default in 1.8.4. Settings saved before then return to it once, keeping their
+    /// cycles and the time last entered; a timer chosen afterwards is remembered as before.
+    public static func adoptFreestyleDefault(in defaults: UserDefaults) {
+        guard defaults.object(forKey: freestyleDefaultKey) == nil else { return }
+        defaults.removeObject(forKey: "freestyle")
+        defaults.set(true, forKey: freestyleDefaultKey)
+    }
+
+    private static let freestyleDefaultKey = "freestyleIsDefault"
 
     /// The time last entered, per step or in total. Freestyle keeps it for when a timer is chosen again.
     public static func loadTimed(from defaults: UserDefaults) -> SessionConfiguration {

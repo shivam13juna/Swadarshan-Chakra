@@ -18,6 +18,41 @@ public struct PracticeInsights: Equatable, Sendable {
     /// The last four weeks against the four before.
     public enum Trend: String, Sendable { case rising, steady, easing, beginning, resting }
 
+    /// What the trend counts: the time practiced, or the cycles completed.
+    public enum Measure: String, CaseIterable, Sendable { case time, cycles }
+
+    /// A trend chart's span: each of the last 30 days, of the last 12 weeks, or of the last 12 months.
+    public enum Scale: String, CaseIterable, Sendable { case days, weeks, months }
+
+    /// One trend chart: each day, week or month of its span, oldest first, the last being today, this week
+    /// or this month; with its time, cycles and practices.
+    public struct Series: Equatable, Sendable {
+        public let scale: Scale
+        /// The first day of each period.
+        public let starts: [Int]
+        public let seconds: [Int]
+        public let cycles: [Int]
+        public let practices: [Int]
+        /// The periods an average and the count practiced are taken over: all of them, or those since the
+        /// one with the first practice.
+        public let counted: Int
+
+        public init(scale: Scale, starts: [Int], seconds: [Int], cycles: [Int], practices: [Int], counted: Int) {
+            self.scale = scale
+            self.starts = starts
+            self.seconds = seconds
+            self.cycles = cycles
+            self.practices = practices
+            self.counted = counted
+        }
+
+        public func values(_ measure: Measure) -> [Int] { measure == .time ? seconds : cycles }
+        public func total(_ measure: Measure) -> Int { values(measure).reduce(0, +) }
+        public func best(_ measure: Measure) -> Int { values(measure).max() ?? 0 }
+        /// Periods with a practice begun in them.
+        public var practiced: Int { practices.filter { $0 > 0 }.count }
+    }
+
     /// Parts of the day, by the hour a practice begins.
     public enum Band: Int, CaseIterable, Sendable {
         case lateNight, earlyMorning, morning, afternoon, evening, night
@@ -46,6 +81,8 @@ public struct PracticeInsights: Equatable, Sendable {
     }
 
     public static let weeksShown = 12
+    public static let daysShown = 30
+    public static let monthsShown = 12
     /// The hours of the week are read from the last twelve weeks.
     public static let rhythmDays = 84
 
@@ -65,7 +102,14 @@ public struct PracticeInsights: Equatable, Sendable {
     public let bestStreak: Int
     public let recent28: Int
     public let previous28: Int
+    public let recentCycles28: Int
+    public let previousCycles28: Int
+    /// The time practiced in the last four weeks against the four before.
     public let trend: Trend
+    /// The cycles completed in the last four weeks against the four before.
+    public let cycleTrend: Trend
+    /// Each of the last 30 days, of the last 12 weeks, and of the last 12 months.
+    public let series: [Series]
     /// The first day of each of the last twelve weeks, oldest first; the last is this week.
     public let weekStarts: [Int]
     public let weekTotals: [Int]
@@ -121,14 +165,13 @@ public struct PracticeInsights: Equatable, Sendable {
         previous7 = span(today - 13, today - 7)
         last30 = span(today - 29, today)
         previous30 = span(today - 59, today - 30)
+        func cycles(_ from: Int, _ to: Int) -> Int { (from...to).reduce(0) { $0 + (days[$1]?.cycles ?? 0) } }
         recent28 = span(today - 27, today)
         previous28 = span(today - 55, today - 28)
-        if recent28 == 0 && previous28 == 0 { trend = .resting }
-        else if previous28 == 0 { trend = .beginning }
-        else {
-            let change = Double(recent28 - previous28) / Double(previous28)
-            trend = change > 0.1 ? .rising : (change < -0.1 ? .easing : .steady)
-        }
+        recentCycles28 = cycles(today - 27, today)
+        previousCycles28 = cycles(today - 55, today - 28)
+        trend = Self.trend(recent28, previous28)
+        cycleTrend = Self.trend(recentCycles28, previousCycles28)
 
         // A streak lives on through today until the day is over.
         var streak = 0
@@ -149,6 +192,32 @@ public struct PracticeInsights: Equatable, Sendable {
         let thisWeek = today - (CivilDate.weekday(today) - self.firstWeekday + 7) % 7
         weekStarts = (0..<Self.weeksShown).map { thisWeek - 7 * (Self.weeksShown - 1 - $0) }
         weekTotals = weekStarts.map { span($0, $0 + 6) }
+
+        // Each period runs to the day before the next begins; the last, to the end of its week or month.
+        let current = CivilDate(dayNumber: today)
+        let monthStarts = (0..<Self.monthsShown).map { index -> Int in
+            let month = current.year * 12 + current.month - 1 - (Self.monthsShown - 1 - index)
+            return CivilDate(year: month / 12, month: month % 12 + 1, day: 1)!.dayNumber
+        }
+        let nextMonth = current.month == 12 ? CivilDate(year: current.year + 1, month: 1, day: 1)
+                                            : CivilDate(year: current.year, month: current.month + 1, day: 1)
+        let firstDay = self.firstDay
+        func makeSeries(_ scale: Scale, _ starts: [Int], end: Int) -> Series {
+            let ends = starts.dropFirst().map { $0 - 1 } + [end]
+            let practices = zip(starts, ends).map { start, end in
+                (start...end).reduce(0) { $0 + (days[$1]?.practices ?? 0) }
+            }
+            // From the period with the first practice; none when there's no practice yet.
+            let counted = firstDay.map { first in starts.count - (starts.lastIndex { $0 <= first } ?? 0) } ?? 0
+            return Series(scale: scale, starts: starts, seconds: zip(starts, ends).map { span($0, $1) },
+                          cycles: zip(starts, ends).map { cycles($0, $1) }, practices: practices,
+                          counted: firstDay.map { $0 > today } == true ? 0 : counted)
+        }
+        series = [
+            makeSeries(.days, (0..<Self.daysShown).map { today - (Self.daysShown - 1) + $0 }, end: today),
+            makeSeries(.weeks, weekStarts, end: thisWeek + 6),
+            makeSeries(.months, monthStarts, end: (nextMonth?.dayNumber ?? today + 1) - 1),
+        ]
 
         // The part of the day with the most practice, and the waking part with the least.
         var bands = Array(repeating: 0, count: Band.allCases.count)
@@ -184,6 +253,15 @@ public struct PracticeInsights: Equatable, Sendable {
     }
 
     public func totals(on day: Int) -> Totals { days[day] ?? Totals() }
+
+    public func series(_ scale: Scale) -> Series { series.first { $0.scale == scale }! }
+
+    private static func trend(_ recent: Int, _ previous: Int) -> Trend {
+        if recent == 0 && previous == 0 { return .resting }
+        if previous == 0 { return .beginning }
+        let change = Double(recent - previous) / Double(previous)
+        return change > 0.1 ? .rising : (change < -0.1 ? .easing : .steady)
+    }
 
     /// How brightly a day shows on the calendar, from 0 (no practice) to 4 (a full day).
     public func level(forDay day: Int) -> Int {
@@ -230,8 +308,15 @@ public struct PracticeInsights: Equatable, Sendable {
         return Int((Double(last7) / Double(last7Cycles)).rounded())
     }
 
-    public var trendTitle: String {
-        switch trend {
+    public func trend(_ measure: Measure) -> Trend { measure == .time ? trend : cycleTrend }
+
+    /// What the trend card counts: "Trend · time practiced".
+    public static func trendEyebrow(_ measure: Measure) -> String {
+        measure == .time ? "Trend · time practiced" : "Trend · cycles completed"
+    }
+
+    public func trendTitle(_ measure: Measure) -> String {
+        switch trend(measure) {
         case .rising: return "Rising"
         case .steady: return "Steady"
         case .easing: return "Easing off"
@@ -240,15 +325,21 @@ public struct PracticeInsights: Equatable, Sendable {
         }
     }
 
-    public var trendDetail: String {
-        let recent = HistoryText.minutes(recent28)
-        switch trend {
+    /// The last four weeks against the four before, saying what's counted.
+    public func trendDetail(_ measure: Measure) -> String {
+        let (recent, previous) = measure == .time ? (recent28, previous28) : (recentCycles28, previousCycles28)
+        let amount = measure == .time ? HistoryText.minutes(recent) + " practiced"
+                                      : HistoryText.count(recent, "cycle") + " completed"
+        let before = measure == .time ? HistoryText.minutes(previous) : "\(previous)"
+        switch trend(measure) {
         case .rising, .easing:
-            let change = abs(Double(recent28 - previous28) / Double(previous28))
-            return "\(recent) in the last four weeks, \(trend == .rising ? "up" : "down") \(Int((change * 100).rounded()))% on the four before."
-        case .steady: return "\(recent) in the last four weeks, much as in the four before."
-        case .beginning: return "\(recent) in the last four weeks, your first. Keep going, and your trend will show here."
-        case .resting: return "No practice in the last eight weeks. A single cycle begins again."
+            let change = Int((abs(Double(recent - previous)) / Double(previous) * 100).rounded())
+            return "\(amount) in the last 4 weeks, \(recent > previous ? "up" : "down") \(change)% from \(before) in the 4 weeks before."
+        case .steady: return "\(amount) in the last 4 weeks, about the same as the \(before) in the 4 weeks before."
+        case .beginning: return "\(amount) in the last 4 weeks, and none in the 4 weeks before. Keep going, and your trend will show here."
+        case .resting:
+            return measure == .time ? "No practice in the last 8 weeks. A single cycle begins again."
+                                    : "No cycles completed in the last 8 weeks. A single cycle begins again."
         }
     }
 
@@ -302,6 +393,82 @@ public struct PracticeInsights: Equatable, Sendable {
     }
 }
 
+extension PracticeInsights.Series {
+    private var unit: String {
+        switch scale {
+        case .days: return "day"
+        case .weeks: return "week"
+        case .months: return "month"
+        }
+    }
+
+    /// "Each day · last 30 days"
+    public var title: String { "Each \(unit) · last \(HistoryText.count(starts.count, unit))" }
+
+    /// Under the bars: the first period, the middle one, and the current one.
+    public var labels: [String] {
+        let first = starts[0], middle = starts[starts.count / 2]
+        switch scale {
+        case .days: return [HistoryText.shortDate(first), HistoryText.shortDate(middle), "Today"]
+        case .weeks: return [HistoryText.shortDate(first), HistoryText.shortDate(middle), "This week"]
+        case .months: return [HistoryText.shortMonth(first), HistoryText.shortMonth(middle), "This month"]
+        }
+    }
+
+    /// One bar's period: "Wednesday, 18 November", "Week of 16 Nov", "November 2026".
+    public func period(_ index: Int) -> String {
+        switch scale {
+        case .days: return HistoryText.dayTitle(starts[index])
+        case .weeks: return "Week of \(HistoryText.shortDate(starts[index]))"
+        case .months: return HistoryText.monthTitle(starts[index])
+        }
+    }
+
+    /// "45 min" or "3 cycles".
+    public static func amount(_ value: Int, _ measure: PracticeInsights.Measure) -> String {
+        measure == .time ? HistoryText.minutes(value) : HistoryText.count(value, "cycle")
+    }
+
+    /// One bar, for its tooltip and VoiceOver: "Wednesday, 18 November: 45 min".
+    public func bar(_ index: Int, _ measure: PracticeInsights.Measure) -> String {
+        "\(period(index)): \(Self.amount(values(measure)[index], measure))"
+    }
+
+    /// The chart for VoiceOver: what it counts, then each bar, oldest first.
+    public func spoken(_ measure: PracticeInsights.Measure) -> String {
+        "\(measure == .time ? "Time practiced" : "Cycles completed") \(title.lowercased()), oldest first: "
+            + starts.indices.map { bar($0, measure) }.joined(separator: "; ")
+    }
+
+    /// The four numbers under the chart, each a title, its value, and what it means: the total, the
+    /// average, the best period, and the periods practiced.
+    public func summary(_ measure: PracticeInsights.Measure) -> [(title: String, value: String, help: String)] {
+        let total = total(measure), best = best(measure)
+        let span = "the last \(HistoryText.count(starts.count, unit))"
+        return [("Total", Self.amount(total, measure),
+                 "\(measure == .time ? "Time practiced" : "Cycles completed") in \(span)"),
+                ("Average a \(unit)", average(measure), "The total divided by \(countedNote)"),
+                ("Best \(unit)", best > 0 ? Self.amount(best, measure) : "—", "The most in one \(unit) of \(span)"),
+                ("\(unit.capitalized)s practiced", counted > 0 ? "\(practiced) of \(counted)" : "—",
+                 "\(unit.capitalized)s with a practice, of \(countedNote)")]
+    }
+
+    /// The total over the periods counted, to the minute, or to a tenth of a cycle.
+    public func average(_ measure: PracticeInsights.Measure) -> String {
+        guard counted > 0 else { return "—" }
+        let total = total(measure)
+        if measure == .time { return HistoryText.minutes((2 * total + counted) / (2 * counted)) }
+        let tenths = (20 * total + counted) / (2 * counted)
+        return tenths % 10 == 0 ? HistoryText.count(tenths / 10, "cycle") : "\(tenths / 10).\(tenths % 10) cycles"
+    }
+
+    /// What the average and the count practiced are taken over.
+    public var countedNote: String {
+        counted == starts.count ? "the \(HistoryText.count(counted, unit)) shown"
+                                : "the \(HistoryText.count(counted, unit)) since your first practice"
+    }
+}
+
 /// Words and numbers for the history, the same on the Mac and on the web.
 public enum HistoryText {
     public static let months = ["January", "February", "March", "April", "May", "June", "July", "August",
@@ -346,6 +513,18 @@ public enum HistoryText {
     public static func shortDate(_ day: Int) -> String {
         let date = CivilDate(dayNumber: day)
         return "\(date.day) \(months[date.month - 1].prefix(3))"
+    }
+
+    /// "Nov 2026"
+    public static func shortMonth(_ day: Int) -> String {
+        let date = CivilDate(dayNumber: day)
+        return "\(months[date.month - 1].prefix(3)) \(date.year)"
+    }
+
+    /// "November 2026"
+    public static func monthTitle(_ day: Int) -> String {
+        let date = CivilDate(dayNumber: day)
+        return "\(months[date.month - 1]) \(date.year)"
     }
 
     /// "6:42 am"

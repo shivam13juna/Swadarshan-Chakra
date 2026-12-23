@@ -1,7 +1,7 @@
 // Checks that web/engine.js behaves like MeditationCore. Run: node Tests/web/engine-checks.mjs
 import {
   STAGES, PER_STEP, TOTAL, FREESTYLE, SessionConfiguration as Config, SessionEngine, TimeText,
-  loadPreferences, loadTimedPreferences, savePreferences,
+  loadPreferences, loadTimedPreferences, savePreferences, adoptFreestyleDefault,
 } from "../../web/engine.js";
 
 let checks = 0;
@@ -792,15 +792,37 @@ check("saved settings", () => {
   equal(loaded.enteredSeconds, 600, "total");
   equal(loaded.cycles, 3, "cycles");
   const tooShort = new Map([["cycles", "108"], ["timingMode", TOTAL], ["totalDurationSeconds", "300"], ["stepDurationSeconds", "84"]]);
-  const fallback = loadPreferences((key) => tooShort.get(key) ?? null);
+  const fallback = loadTimedPreferences((key) => tooShort.get(key) ?? null);
   equal(fallback.timing, PER_STEP, "invalid total falls back");
   equal(fallback.enteredSeconds, 84, "per-step value kept");
   const empty = loadPreferences(() => null);
+  equal(empty.timing, FREESTYLE, "freestyle by default");
   equal(empty.cycles, 1, "default cycles");
-  equal(empty.enteredSeconds, 60, "default minute");
-  const bad = loadPreferences((key) => ({ cycles: "500", stepDurationSeconds: "abc" })[key] ?? null);
+  equal(loadTimedPreferences(() => null).enteredSeconds, 60, "default minute");
+  const bad = loadTimedPreferences((key) => ({ cycles: "500", stepDurationSeconds: "abc" })[key] ?? null);
   equal(bad.cycles, 1, "out-of-range cycles");
   equal(bad.enteredSeconds, 60, "unreadable duration");
+});
+
+check("freestyle is the default, once", () => {
+  const stored = new Map();
+  const write = (key, value) => stored.set(key, value);
+  const read = (key) => stored.get(key) ?? null;
+  // Settings saved before 1.8.4: a timed practice was last begun.
+  savePreferences(perStep(3, 1, 30), write);
+  equal(loadPreferences(read).timing, PER_STEP, "timed before");
+  adoptFreestyleDefault(read, write);
+  const loaded = loadPreferences(read);
+  equal(loaded.timing, FREESTYLE, "freestyle after the update");
+  equal(loaded.cycles, 3, "same cycles");
+  equal(loadTimedPreferences(read).enteredSeconds, 90, "time kept");
+  // Only once: a timer begun afterwards is remembered.
+  savePreferences(total(4, 20), write);
+  adoptFreestyleDefault(read, write);
+  equal(loadPreferences(read).timing, TOTAL, "a timer chosen later stays");
+  const fresh = new Map();
+  adoptFreestyleDefault((key) => fresh.get(key) ?? null, (key, value) => fresh.set(key, value));
+  equal(loadPreferences((key) => fresh.get(key) ?? null).timing, FREESTYLE, "a new browser opens in freestyle");
 });
 
 console.log(`${checks - failures}/${checks} web engine checks passed`);

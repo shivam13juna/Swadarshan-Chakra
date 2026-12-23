@@ -36,7 +36,7 @@ id, schemaVersion: 1, originInstallationId, writerRevision,
 operationId, deleted, record, updatedAt
 ```
 
-`record` contains the existing backup fields (`id`, original offset-bearing `start`, `seconds`, `cycles`, `planned`, `timing`, optional `steps`, `device`, `manual`). A tombstone has `deleted: true` and `record: null`. `updatedAt` is a Firestore server timestamp, not the device clock.
+`record` contains the existing backup fields (`id`, original offset-bearing `start`, `seconds`, `cycles`, `planned`, `timing`, optional `steps`, `cycleSteps`, `device`, `manual`). `cycleSteps` (since 1.8.4) is flat, five numbers per completed cycle; the rules check its length (`cycles × 5`) and keep it off manual entries, and the apps check each number when reading, as they do for backups. A tombstone has `deleted: true` and `record: null`. `updatedAt` is a Firestore server timestamp, not the device clock.
 
 An originating installation increases `writerRevision` for every durable change. An upload transaction or conditional REST commit accepts a greater revision from that origin even if its duration is shorter. Retries of the same operation are idempotent. Older revisions cannot restore discarded cycles. A callback acknowledging revision 1 cannot remove locally pending revision 2. Same-revision conflicts and different-origin collisions preserve the local payload separately for export and review. The backup merge's “longer duration wins” behavior is not used for sync.
 

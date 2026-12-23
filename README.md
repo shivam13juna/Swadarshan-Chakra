@@ -24,7 +24,7 @@ Swadarshan Chakra guides you through five consecutive forms of spiritual self-aw
 
 You choose how many cycles to practice and how much time to give them. The app keeps time, so you don't have to. Or practice freestyle, with no timer at all.
 
-No Mac, or nothing to install? The same practice runs in any modern browser at **[swadarshan-chakra.web.app](https://swadarshan-chakra.web.app)**, on a computer or a phone. Your settings and your practice history stay in that browser, and a backup file carries your history between the browser and the Mac app.
+No Mac, or nothing to install? The same practice runs in any modern browser at **[swadarshan-chakra.web.app](https://swadarshan-chakra.web.app)**, on a computer or a phone. Your settings and your practice history stay in that browser, and a backup file carries your history between the browser and the Mac app. There is also [an Android app](#on-an-android-phone), steered by swipes and the volume keys.
 
 ### The five steps
 
@@ -85,11 +85,11 @@ Swadarshan Chakra lives in your **menu bar** as a small gold chakra, with the nu
 
 - **Time per step** gives every form the time you enter.<br>*1 minute per step → 5 minutes per cycle.*
 - **Total time** is the time you have for the whole practice, shared equally by every step.<br>*10 minutes for 3 cycles → 40 seconds per step.*
-- **Freestyle** has no countdown. Stay with each form as long as you like, and press <kbd>Space</kbd>, or click the right half of the screen, for the next. <kbd>Esc</kbd> pauses practice-time tracking until you resume.
+- **Freestyle**, the default, has no countdown. Stay with each form as long as you like, and press <kbd>Space</kbd>, or click the right half of the screen, for the next. <kbd>Esc</kbd> pauses practice-time tracking until you resume.
 
 With a timer, **Show countdown bar** puts a thin bar along the bottom of each step to show how much of its time is left. Untick it if you'd rather not see it.
 
-Clicking a field selects its whole value, so you can type the new one straight away. The panel shows what your choice works out to. Press **Begin meditation** (or <kbd>Return</kbd>). Your settings are remembered for next time.
+Clicking a field selects its whole value, so you can type the new one straight away. The panel shows what your choice works out to. Press **Begin meditation** (or <kbd>Return</kbd>). Setup opens in Freestyle; if you begin with a timer instead, that's remembered for next time, along with your cycles and the time you entered.
 
 **Today**, at the top of the screen, shows how long you've practiced today and how many cycles. Click it, or scroll down, for [your journey](#your-journey).
 
@@ -100,6 +100,7 @@ Clicking a field selects its whole value, so you can type the new one straight a
 Each step fills your screen, as in [the five steps](#the-five-steps) above.
 
 - The current **cycle** and **step** are in the top-left corner. The form's name and the time remaining are at the bottom.
+- The screen stays on from **Begin** until the practice ends, paused or not, on the Mac, in the browser, and on Android, so a long step never ends with the display going dark. Switch away, or hide the page, and it sleeps as usual. In a browser this needs Chrome, Edge, Safari 16.4 or later, or Firefox 126 or later, and a battery saver may refuse it.
 - A thin white bar along the bottom edge shows how much of the step's time is left, unless you've turned it off. It is full as the step begins, empties as the time runs out, and holds still while paused.
 - When a step's time is up, the next one begins by itself, after [a short card](#3-before-each-step) showing where it stands in the cycle of ages. Ready sooner? Press <kbd>Space</kbd>, or click anywhere on the right half of the screen. In freestyle there is no countdown and no bar: each step waits for your <kbd>Space</kbd> or click.
 - Moved on too soon? Press <kbd>⌘</kbd> <kbd>Z</kbd>, or click anywhere on the left half of the screen, to go back to the step before, even from the card that follows it. That step begins again at once with its full time, and only this new sitting counts: what it had before is let go, and so is any time on the step you left, which starts afresh when you reach it again. Going back from a cycle's first step returns to the last step of the cycle before, which is then no longer complete. The first step of a practice has nothing before it, and a finished practice stays finished.
@@ -158,11 +159,13 @@ Press <kbd>Return</kbd> to practice again.
 Only completed cycles and their time are saved, including checkpoints during practice. An unfinished cycle contributes nothing to history, totals, or averages, even if it lasted more than a minute. Going back into a completed cycle removes that cycle and its time until it completes again; with no completed cycles, the entry disappears. Earlier history and imported backups remain readable as recorded. History follows the chakra and practice settings in one continuous scroll, beginning just below the opening screen, which ends at its footer. A gold divider, a quieter background, and the **Your practice history** heading mark the transition. Scroll down, click **Today** or **Scroll to your history**, or press <kbd>⌘</kbd> <kbd>J</kbd> (<kbd>J</kbd> on the web). The practice controls scroll away with the opening section. History appears below the session summary after a practice ends too.
 
 - **Summary:** time practiced today and in the last 7 and 30 days, with comparisons to the previous periods. **Average per cycle** divides total practice time by all completed cycles in practices begun in the last seven calendar days, including today; timed, freestyle, manually added, and sessions ended early all contribute. Its label reads **Per cycle · last 7 days**, with minutes and seconds shown, and it displays a dash when no cycles were completed in that period. Lifetime time, practices, and cycles appear beneath the section title.
-- **Calendar and sessions:** the calendar is beside a list of recent sessions, newest first. Each day shows its date and cycle count across the top, with duration below. Narrow cells prioritize the cycle count and leave duration in the selected-day summary and tooltip. Select a day to filter the list, **All dates** to return, or **Show more sessions** to reach older entries. Expand a session to see its mode, completion status, device, and time spent in each form across all cycles, when that breakdown was saved. A day with no sessions says so.
-- **Patterns:** below the sessions, your current and best streaks, followed by your last twelve weeks and whether your practice is rising, steady, or easing off, from the last four weeks against the four before.
+- **Calendar and sessions:** the calendar is beside a list of recent sessions, newest first. Each day shows its date and cycle count across the top, with duration below. Narrow cells prioritize the cycle count and leave duration in the selected-day summary and tooltip. Select a day to filter the list, **All dates** to return, or **Show more sessions** to reach older entries. Expand a session to see whether it was completed, where it was practiced, and **Step by step**, the completion screen's table: a row per cycle with its time in each of the five steps, its **Average per step** and its **Total**, then all cycles together. Practices kept before version 1.8.4 saved only all their cycles together, so they show that row alone; a single cycle shows in full. A day with no sessions says so.
+- **Patterns:** below the sessions, your current and best streaks, then your trend. Its title says what it counts: **Time** practiced or **Cycles** completed, switched at its top right. The headline says whether that is rising, steady, or easing off, from the last four weeks against the four before, giving both amounts. Three charts follow, side by side on a wide screen: each of the last 30 days, of the last 12 weeks, and of the last 12 months, the current one dimmer as it isn't over. Under each: its total, its average per day, week or month, its best, and how many of its days, weeks or months had a practice. Averages and counts start from your first practice when that falls inside the chart.
 - **When you practice:** the hours of the week you tend to practice, over the last twelve weeks. Notes beside it name your quietest part of the day, a good time for another cycle, and count the mornings you practiced at amrit vela, between 3 and 5 am.
 
-![A past session expanded to show time in each of the five forms](docs/screenshots/history-session.jpg)
+![A past session expanded: each cycle's time in each of the five steps, its average per step and total, then all cycles together](docs/screenshots/history-session.jpg)
+
+![The trend in time practiced, rising, with charts for each of the last 30 days, 12 weeks and 12 months, each with its total, average, best, and periods practiced](docs/screenshots/trend.jpg)
 
 ### Practice done elsewhere
 
@@ -179,6 +182,20 @@ The **Backups** menu beside the history title contains **Import backup…** and 
 Opening the app from the menu bar shows setup in an ordinary window. **Start sessions in full screen**, at the bottom of setup, enters full screen when you press **Begin meditation**. Untick it to practice in the same window. Your choice is remembered for future sessions. A session begun from a window returns to that window when it finishes or you end it early; one begun from an already-fullscreen window keeps that mode.
 
 You can also switch at any time, as in any Mac app: click the green window button (in full screen, move your pointer to the top of the screen to reveal it), choose **View ▸ Enter Full Screen**, or press <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>F</kbd>.
+
+## On an Android phone
+
+The Android app is the same practice made for a phone, with the pictures on board: it works offline, and your history stays on the phone.
+
+- **Install:** on the phone, download `Swadarshan-Chakra-<version>.apk` from the [latest release](https://github.com/shivam13juna/Swadarshan-Chakra/releases/latest), or copy it over with a USB cable or Google Drive, and open it. Android asks once to allow installing apps from that source. A newer copy installs over it and keeps your history.
+- **Next step:** swipe left across the picture, or press **Volume +**. On a step's card it begins the step at once; from a pause it resumes and moves on.
+- **Previous step:** swipe right, or press **Volume −**.
+- **Hide the text:** tap the middle of a step, as <kbd>S</kbd> does on a computer, and tap again to bring it back. The sides of the screen take no taps, so holding the phone by its edges changes nothing.
+- **Pause:** press **Back** (the button or the gesture). Back again resumes.
+- From **Begin** until the practice ends, paused or not, the screen stays on, so the volume keys always reach the app, and the status and navigation bars are hidden. The first time, Android says how to bring them back; tap **Got it**, and until you do the volume keys still change the volume.
+- Held upright, each picture shows whole on a soft copy of itself; turn the phone sideways and it fills the screen.
+- Leaving the app or locking the phone pauses the practice, as switching away does on the Mac. A glance at the notification shade doesn't.
+- To carry your history to the Mac, choose **Backups → Export backup…** and save it, to Drive or Downloads, then import it on the Mac. Google sign-in isn't available in the Android app yet.
 
 ## Keyboard shortcuts
 
@@ -204,7 +221,7 @@ Holding <kbd>Space</kbd> or <kbd>⌘</kbd> <kbd>Z</kbd> down never moves more th
 
 Guest practice works offline and keeps history on your device. Configured builds offer optional Google sign-in to sync practice history through Firebase Authentication and Cloud Firestore. Existing guest history is uploaded only after you choose to add it. Account histories and pending uploads are kept separately; signing out returns to guest history. No Analytics or advertising tracking is added.
 
-Mac history is stored in `~/Library/Application Support/Swadarshan Chakra`; sign-in credentials are stored in Keychain. The website uses localStorage for guest history and IndexedDB for account history. Backups contain history only. Deleting an account erases its cloud practices and leaves a small deletion marker to block stale uploads; offline devices and exported backups may retain copies. See [Google sign-in setup and rollout status](auth.md).
+The Android app asks for no internet access: its pictures and history stay on the phone. Mac history is stored in `~/Library/Application Support/Swadarshan Chakra`; sign-in credentials are stored in Keychain. The website uses localStorage for guest history and IndexedDB for account history. Backups contain history only. Deleting an account erases its cloud practices and leaves a small deletion marker to block stale uploads; offline devices and exported backups may retain copies. See [Google sign-in setup and rollout status](auth.md).
 
 ## For developers
 
@@ -237,13 +254,16 @@ APP="dist/Swadarshan Chakra.app/Contents/MacOS/SwadarshanChakra"
 "$APP" --verify-history              # practices through the app's own model, kept in a temporary file; off screen, about a second
 ```
 
-**Web version.** `web/` is the same practice for the browser. Run `npm ci && npm run build` with Node 24.12 or newer to bundle Firebase and prepare `.web-build`, then preview with `firebase serve --only hosting`. `engine.js` is a port of `MeditationCore`; `Tests/web/engine-checks.mjs` mirrors the core checks, and `check.sh` runs it when Node is installed. `history.js` ports the practice history. `Tests/web/history-checks.mjs` and the core checks read the shared fixtures `Tests/fixtures/history-v1.json` and `history-manual-v1.json`, and expect the same numbers and words, so each version reads the other's backups. The optional `manual` flag preserves manually entered practices without inventing per-form timings. `app.js` and `app.css` follow the SwiftUI screens. Run `CHROME_BIN=/path/to/chrome node Tests/web/practice-ui-browser-checks.mjs` for isolated keyboard, timer, and layout checks of the S shortcut; that check disables account services and never uses your browser profile.
+**Web version.** `web/` is the same practice for the browser. Run `npm ci && npm run build` with Node 24.12 or newer to bundle Firebase and prepare `.web-build`, then preview with `firebase serve --only hosting`. `engine.js` is a port of `MeditationCore`; `Tests/web/engine-checks.mjs` mirrors the core checks, and `check.sh` runs it when Node is installed. `history.js` ports the practice history. `Tests/web/history-checks.mjs` and the core checks read the shared fixtures `Tests/fixtures/history-v1.json` and `history-manual-v1.json`, and expect the same numbers and words, so each version reads the other's backups. The optional `manual` flag preserves manually entered practices without inventing per-form timings. The optional `cycleSteps` list (since 1.8.4) keeps each complete cycle's five step times, written flat, five numbers a cycle, because Firestore keeps no lists within lists; older versions ignore it. `app.js` and `app.css` follow the SwiftUI screens. Run `CHROME_BIN=/path/to/chrome node Tests/web/practice-ui-browser-checks.mjs` for isolated keyboard, timer, and layout checks of the S shortcut; that check disables account services and never uses your browser profile.
 
-**Publishing.** Pushing to `main` publishes both:
+**Android app.** `android/` is a small native shell around the website's own files, bundled for offline use; see [android.md](android.md). With the Android SDK and Android Studio's JDK installed, `./scripts/build-android.sh` builds the website, then a release APK at `dist/Swadarshan-Chakra-<version>.apk`, with the version and build number taken from `packaging/Info.plist`. It is signed with the key that `config/android-signing.properties` names (`config/android-release.jks`). Neither file is in git. Keep a copy of both somewhere safe: Android installs an update over the app only when it carries the same signature, and without it the app would have to be uninstalled first, losing its history. `./scripts/build-android.sh debug` builds an inspectable app for testing.
+
+**Publishing.** Pushing to `main` publishes all three:
 
 For each upgrade, increment the patch version by one in `packaging/Info.plist`: **1.8.1 → 1.8.2 → 1.8.3**, and so on. Also increase `CFBundleVersion` by one. Keep the major and minor numbers unless the owner explicitly requests a different version.
 
-- **The Mac app.** The [release workflow](.github/workflows/release.yml) runs when a push changes the app. It runs the checks, then builds, signs, and verifies the app. It publishes `Swadarshan-Chakra-<version>-macOS-arm64.zip`, with a SHA-256 checksum, as release `v<version>`, using `CFBundleShortVersionString` from `packaging/Info.plist`. A new version gets a new release. Otherwise the current version's release gets the new build, and its tag moves to that commit.
+- **The Mac app.** The [release workflow](.github/workflows/release.yml) runs when a push changes the app, the website, or `android/`. It runs the checks, then builds, signs, and verifies the app. It publishes `Swadarshan-Chakra-<version>-macOS-arm64.zip`, with a SHA-256 checksum, as release `v<version>`, using `CFBundleShortVersionString` from `packaging/Info.plist`. A new version gets a new release. Otherwise the current version's release gets the new build, and its tag moves to that commit.
+- **The Android app.** The same workflow then runs the web checks and builds the APK on Linux. It signs it with the release key from two repository secrets: `ANDROID_KEYSTORE_BASE64`, the keystore in base64, and `ANDROID_SIGNING_PROPERTIES`, the contents of `config/android-signing.properties`. It checks the signature and attaches `Swadarshan-Chakra-<version>.apk`, with a SHA-256 checksum, to the same release. Without the secrets, it skips the APK with a warning.
 - **The website.** The [website workflow](.github/workflows/website.yml) runs when a push changes `web/`. It checks the engine and deploys to Firebase Hosting, using the `FIREBASE_SERVICE_ACCOUNT` repository secret. That secret is a key for the `github-deploy` service account, which can only manage Hosting.
 
 Either workflow can also be run by hand from the Actions tab. Removing the Mac app's first-launch prompt would require Apple notarization with a Developer ID.
@@ -258,6 +278,7 @@ Google sign-in, Mac/web history synchronization, and their validation are docume
 | `Sources/SwadarshanChakra` | The macOS app: the menu bar item, the window and full screen, and the SwiftUI screens |
 | `Tests/MeditationCoreTests` | 59 deterministic checks that run without Xcode |
 | `web` | The web version, published to [swadarshan-chakra.web.app](https://swadarshan-chakra.web.app) |
+| `android` | The Android app: its activity, launcher icon, and Gradle build around the website |
 | `Tests/web` | Node checks for the web version's engine |
 | `docs` | The screenshots and icon this README uses |
 | `5_pictures` | The five original pictures. The bundled copies must match them byte for byte, and `Stage.swift` maps each to its form |

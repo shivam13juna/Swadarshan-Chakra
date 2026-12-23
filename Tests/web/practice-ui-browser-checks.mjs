@@ -84,6 +84,16 @@ try {
       window.__keys = [];
       document.addEventListener('keydown', event => window.__keys.push({key: event.key, time: performance.now() / 1000}));
       window.addEventListener('securitypolicyviolation', event => console.error('CSP: ' + event.violatedDirective));
+      // The screen wake lock, recorded: how many locks are held, and how often one was asked for.
+      window.__wake = { held: 0, requests: 0 };
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
+        window.__wake.requests++; window.__wake.held++;
+        const listeners = [];
+        const lock = { released: false, addEventListener: (name, listener) => { if (name === 'release') listeners.push(listener); },
+          release: async () => { if (lock.released) return; lock.released = true; window.__wake.held--; listeners.forEach(listener => listener()); } };
+        window.__wakeLocks = [...(window.__wakeLocks ?? []), lock];
+        return lock;
+      } } });
     ` });
     const evaluate = async expression => {
       const result = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -188,6 +198,7 @@ try {
     await action(p, 'end-after-cycle'); await space(p); await toggle(p); await spaces(p, 9);
     const saved = await records(p);
     check(await phase(p) === 'complete' && !await hidden(p) && saved.length === 2 && saved.every(r => r.cycles === 1), mode + ': hidden UI preserves completed cycles before and after restarting');
+    check(saved.every(r => Array.isArray(r.cycleSteps) && r.cycleSteps.length === 5 && r.cycleSteps.every(Number.isInteger)), mode + ': each cycle\'s step times are kept, five a cycle');
     await p.close();
   }
   for (const [width,height] of [[1024,640],[390,844],[844,390]]) {
@@ -198,6 +209,79 @@ try {
     await toggle(p); await p.screenshot('hidden-'+width);
     await esc(p); await p.screenshot('paused-'+width);
     check(!await hidden(p), 'pause controls return at '+width);
+    await p.close();
+  }
+  // The screen stays on from Begin until the practice ends, paused or not, while the page is in front.
+  {
+    const p = await page();
+    const held = () => p.evaluate('window.__wake.held');
+    const setHidden = hidden => p.evaluate(`Object.defineProperty(document, 'hidden', {configurable: true, get: () => ${hidden}}); document.dispatchEvent(new Event('visibilitychange'))`);
+    check(await held() === 0, 'wake lock: none on setup');
+    await p.begin('freestyle');
+    await waitFor(p, 'window.__wake.held === 1');
+    check(await p.evaluate("document.querySelector('#cycle-card').classList.contains('is-visible')"), 'wake lock: held from the first card');
+    await space(p); await esc(p);
+    check(await phase(p) === 'paused' && await held() === 1, 'wake lock: still held while paused');
+    await action(p, 'end');
+    check(await phase(p) === 'confirming' && await held() === 1, 'wake lock: still held while End now asks first');
+    await click(p, '#keep-practicing');
+    await setHidden(true);
+    check(await held() === 0, 'wake lock: let go while the page is hidden');
+    await setHidden(false);
+    await waitFor(p, 'window.__wake.held === 1');
+    check(await phase(p) === 'paused', 'wake lock: asked for again on return, the practice still paused');
+    await p.evaluate("window.__wakeLocks.at(-1).release()");
+    await waitFor(p, 'window.__wake.held === 1');
+    check(await p.evaluate('window.__wake.requests') === 3, 'wake lock: asked for again when the browser lets it go');
+    await esc(p);
+    await action(p, 'end-after-cycle'); await spaces(p, 9);
+    await waitFor(p, "document.querySelector('#app').dataset.phase === 'complete'");
+    check(await held() === 0, 'wake lock: let go once the practice is complete');
+    await action(p, 'practice-again');
+    await p.begin('perStep');
+    await waitFor(p, 'window.__wake.held === 1');
+    await esc(p); await action(p, 'end'); await click(p, '#confirm-button');
+    check(await phase(p) === 'ready' && await held() === 0, 'wake lock: let go when a practice is ended early');
+    await p.close();
+  }
+  // History: a practice step by step, cycle by cycle; one kept before that, all its cycles together; and the
+  // trend's three charts, in time or in cycles.
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const p = await page(width, height);
+    const practices = [
+      { id: 'older', start: '2026-11-16T06:00:00+05:30', seconds: 900, cycles: 3, planned: 3, timing: 'perStep', steps: [180, 180, 180, 180, 180], device: 'mac' },
+      { id: 'detailed', start: '2026-11-18T06:00:00+05:30', seconds: 491, cycles: 2, planned: 3, timing: 'freestyle', steps: [119, 102, 97, 112, 61], cycleSteps: [61, 52, 48, 57, 30, 58, 50, 49, 55, 31], device: 'web' },
+    ];
+    await p.evaluate(`localStorage.setItem('practiceHistory', ${JSON.stringify(JSON.stringify({ format: 'swadarshan-chakra-history', version: 1, practices }))}); location.reload()`);
+    await waitFor(p, "document.querySelectorAll('#sessions-list details').length === 2");
+    const table = (index) => p.evaluate(`(() => { const row = document.querySelectorAll('#sessions-list details')[${index}]; row.open = true;
+      const table = row.querySelector('table.cycle-table');
+      return table && { titles: table.querySelectorAll('thead th').length, rows: [...table.querySelectorAll('tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ')),
+        all: table.querySelector('tfoot tr')?.innerText.replace(/\\s+/g, ' '), note: row.querySelector('.session-detail').textContent }; })()`);
+    const detailed = await table(0);
+    check(detailed?.titles === 8 && detailed.rows.length === 2 && detailed.rows[0] === '01 1:01 0:52 0:48 0:57 0:30 0:49 4:08'
+      && detailed.all === 'ALL 1:59 1:42 1:37 1:52 1:01 0:49 8:11', `history ${width}: a practice shows each cycle by step, then all together (${JSON.stringify(detailed)})`);
+    const older = await table(1);
+    check(older?.rows.length === 0 && older.all === 'ALL 3:00 3:00 3:00 3:00 3:00 1:00 15:00' && older.note.includes('Each cycle’s own times weren’t kept'),
+      `history ${width}: a practice kept before shows all its cycles together (${JSON.stringify(older)})`);
+    check(await p.evaluate("(() => { const heads = [...document.querySelector('#sessions-list details[open] thead tr').children].map(th => th.getBoundingClientRect()); return heads.every((r, i) => i === 0 || r.left >= heads[i - 1].right - 0.5); })()"),
+      `history ${width}: the table's columns stay apart`);
+    if (width < 500) check(await p.evaluate("getComputedStyle(document.querySelector('#sessions-list details[open] .title-long')).display === 'none' && getComputedStyle(document.querySelector('#step-summary .title-long')).display !== 'none'"),
+      'history 390: on a phone the last column is simply Total, the completion screen unchanged');
+    const trend = () => p.evaluate(`({ eyebrow: document.querySelector('#trend-eyebrow').textContent, detail: document.querySelector('#trend-detail').textContent,
+      titles: [...document.querySelectorAll('.trend-series-title')].map(t => t.textContent), bars: [...document.querySelectorAll('.trend-chart')].map(c => c.children.length),
+      days: [...document.querySelectorAll('.trend-series[data-scale="days"] .trend-stats dd')].map(d => d.textContent),
+      pressed: [...document.querySelectorAll('[data-action="trend-measure"]')].map(b => b.getAttribute('aria-pressed')) })`);
+    const time = await trend();
+    check(time.eyebrow === 'Trend · time practiced' && time.titles.join('|') === 'Each day · last 30 days|Each week · last 12 weeks|Each month · last 12 months'
+      && time.bars.join() === '30,12,12' && time.days.join('|') === '23 min|8 min|15 min|2 of 3' && time.pressed.join() === 'true,false',
+      `history ${width}: the trend says what it counts, by day, week and month (${JSON.stringify(time)})`);
+    await click(p, '[data-action="trend-measure"][data-measure="cycles"]');
+    const cycles = await trend();
+    check(cycles.eyebrow === 'Trend · cycles completed' && cycles.days.join('|') === '5 cycles|1.7 cycles|3 cycles|2 of 3' && cycles.pressed.join() === 'false,true'
+      && cycles.detail === '5 cycles completed in the last 4 weeks, and none in the 4 weeks before. Keep going, and your trend will show here.',
+      `history ${width}: the trend counts cycles instead (${JSON.stringify(cycles)})`);
+    if (width < 500) check(await p.evaluate("document.querySelector('#trend').getBoundingClientRect().right <= innerWidth"), 'history 390: the trend card fits a phone');
     await p.close();
   }
   check(errors.length===0, 'no browser or CSP errors: '+errors.join('; '));

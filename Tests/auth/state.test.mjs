@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
 import { AccountStorage, blankProfile, changeProfile, acceptRemote, profileHistory, documentKey } from "../../web/sync-state.js";
-import { manuallyAddedRecord } from "../../web/history.js";
+import { manuallyAddedRecord, makeRecord } from "../../web/history.js";
 
 const installation = "12345678-1234-1234-1234-123456789012";
 const record = (seconds = 600) => manuallyAddedRecord("a/session/चक्र", "2026-12-10T06:30:00+05:30", seconds, 2);
@@ -57,4 +57,16 @@ test("foreign installation cannot mutate a remote practice; duplicate checkpoint
   const before = structuredClone(p);
   changeProfile(p, installation, h => h.upsert(record())); assert.deepEqual(p, before);
   assert.throws(() => changeProfile(p, "different-installation-id", h => h.upsert(record(20))));
+});
+test("each cycle's step times sync flat and read back as rows", () => {
+  const p = blankProfile("a");
+  const detailed = makeRecord({ id: "detailed", start: "2026-12-10T06:30:00+05:30", seconds: 491, cycles: 2, planned: 3,
+    timing: "freestyle", steps: [119, 102, 97, 112, 61], cycleSteps: [[61, 52, 48, 57, 30], [58, 50, 49, 55, 31]], device: "web" });
+  changeProfile(p, installation, h => h.upsert(detailed));
+  const op = p.pending[documentKey("detailed")];
+  assert.deepEqual(op.record.cycleSteps, [61, 52, 48, 57, 30, 58, 50, 49, 55, 31]);
+  assert(op.record.cycleSteps.every(value => !Array.isArray(value)), "Firestore keeps no lists within lists");
+  acceptRemote(p, structuredClone(op));
+  assert.deepEqual(profileHistory(p).records[0].cycleSteps, [[61, 52, 48, 57, 30], [58, 50, 49, 55, 31]]);
+  assert.equal(Object.keys(p.pending).length, 0);
 });

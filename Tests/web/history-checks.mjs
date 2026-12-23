@@ -6,7 +6,7 @@ import { SessionConfiguration, SessionEngine, PER_STEP, TOTAL } from "../../web/
 import {
   CivilDate, parsePracticeTime, practiceTimeAt, practiceTimeText, makeRecord, recordFromEngine, isWorthKeeping,
   PracticeHistory, HistoryReadError, PracticeInsights, HistoryText, importSummary, readErrorMessage,
-  manuallyAddedRecord, averageSecondsPerStep, recordJSON, overlap,
+  manuallyAddedRecord, averageSecondsPerStep, recordJSON, overlap, recordFromJSON, cycleRows,
 } from "../../web/history.js";
 
 let checks = 0;
@@ -112,8 +112,13 @@ check("insights from the shared backup", () => {
   equal(insights.monthComparison, { direction: "up", text: "Up 103% on the 30 days before" }, "the month");
   equal([insights.streakValue, insights.streakDetail], ["4 days", "Best: 6 days"], "streak words");
   equal([insights.last7Cycles, insights.averageCycleSeconds], [17, 319], "weekly cycle average");
-  equal([insights.trendTitle, insights.trendDetail],
-    ["Rising", "2 hr 58 min in the last four weeks, up 87% on the four before."], "trend words");
+  equal([insights.trendTitle("time"), insights.trendDetail("time")],
+    ["Rising", "2 hr 58 min practiced in the last 4 weeks, up 87% from 1 hr 35 min in the 4 weeks before."], "trend words");
+  equal([insights.recentCycles28, insights.previousCycles28, insights.cycleTrend], [34, 19, "rising"], "cycle trend");
+  equal([insights.trendTitle("cycles"), insights.trendDetail("cycles")],
+    ["Rising", "34 cycles completed in the last 4 weeks, up 79% from 19 in the 4 weeks before."], "cycle trend words");
+  equal([PracticeInsights.trendEyebrow("time"), PracticeInsights.trendEyebrow("cycles")],
+    ["Trend · time practiced", "Trend · cycles completed"], "what the trend counts");
   equal(insights.rhythmNotes, [
     "You practice most in the early morning, especially on Mondays.",
     "Your afternoons are quiet. A short cycle after lunch could carry the calm through the day.",
@@ -125,8 +130,11 @@ check("insights from the shared backup", () => {
 check("an empty history", () => {
   const insights = new PracticeInsights(new PracticeHistory(), TODAY, MONDAY);
   equal([insights.all.seconds, insights.currentStreak, insights.bestStreak, insights.firstDay], [0, 0, 0, null], "nothing yet");
-  equal([insights.trend, insights.trendTitle], ["resting", "Resting"], "trend");
+  equal([insights.trend, insights.trendTitle("time")], ["resting", "Resting"], "trend");
+  equal(insights.trendDetail("cycles"), "No cycles completed in the last 8 weeks. A single cycle begins again.", "no cycles");
   equal(insights.weekTotals, Array(12).fill(0), "weeks");
+  equal(insights.series.map((series) => series.counted), [0, 0, 0], "nothing counted");
+  equal(insights.seriesFor("weeks").summary("time").map((stat) => stat.value), ["0 min", "—", "—", "—"], "empty summary");
   equal([insights.todayDetail, insights.streakDetail], ["Not yet today", "Practice on days in a row"], "words");
   equal([insights.last7Cycles, insights.averageCycleSeconds], [0, null], "no average without sessions");
   equal(insights.weekComparison, { direction: "none", text: "None in the 7 days before either" }, "the week");
@@ -140,17 +148,104 @@ check("trends and streaks", () => {
     return record(id, `${year}-${String(month).padStart(2, "0")}-${String(date).padStart(2, "0")}T07:00:00+05:30`, seconds);
   };
   const steady = new PracticeInsights(new PracticeHistory([day(3, 1000), day(40, 1050)]), TODAY, MONDAY);
-  equal([steady.trend, steady.trendDetail], ["steady", "17 min in the last four weeks, much as in the four before."], "steady");
+  equal([steady.trend, steady.trendDetail("time")],
+    ["steady", "17 min practiced in the last 4 weeks, about the same as the 18 min in the 4 weeks before."], "steady");
+  equal([steady.cycleTrend, steady.trendDetail("cycles")],
+    ["steady", "1 cycle completed in the last 4 weeks, about the same as the 1 in the 4 weeks before."], "steady cycles");
   const easing = new PracticeInsights(new PracticeHistory([day(3, 800), day(40, 1000)]), TODAY, MONDAY);
-  equal([easing.trend, easing.trendTitle, easing.trendDetail],
-    ["easing", "Easing off", "13 min in the last four weeks, down 20% on the four before."], "easing");
+  equal([easing.trend, easing.trendTitle("time"), easing.trendDetail("time")],
+    ["easing", "Easing off", "13 min practiced in the last 4 weeks, down 20% from 17 min in the 4 weeks before."], "easing");
   const beginning = new PracticeInsights(new PracticeHistory([day(1, 600), day(2, 600)]), TODAY, MONDAY);
   equal([beginning.trend, beginning.currentStreak, beginning.streakDetail], ["beginning", 2, "Practice today to keep it"], "from yesterday");
-  equal(beginning.trendDetail, "20 min in the last four weeks, your first. Keep going, and your trend will show here.", "beginning");
+  equal(beginning.trendDetail("time"), "20 min practiced in the last 4 weeks, and none in the 4 weeks before. Keep going, and your trend will show here.", "beginning");
+  equal(beginning.trendDetail("cycles"), "2 cycles completed in the last 4 weeks, and none in the 4 weeks before. Keep going, and your trend will show here.", "beginning cycles");
   const resting = new PracticeInsights(new PracticeHistory([day(80, 600)]), TODAY, MONDAY);
   equal([resting.trend, resting.currentStreak, resting.streakDetail], ["resting", 0, "Best: 1 day"], "resting");
+  equal(resting.trendDetail("time"), "No practice in the last 8 weeks. A single cycle begins again.", "resting words");
   const lapsed = new PracticeInsights(new PracticeHistory([day(2, 600), day(3, 600)]), TODAY, MONDAY);
   equal(lapsed.currentStreak, 0, "a missed day ends the streak");
+});
+
+check("trend charts by day, week and month", () => {
+  const insights = new PracticeInsights(PracticeHistory.read(fixture).history, TODAY, MONDAY);
+  equal(insights.series.map((series) => series.scale), ["days", "weeks", "months"], "scales");
+  const [days, weeks, months] = ["days", "weeks", "months"].map((scale) => insights.seriesFor(scale));
+  equal(days.starts, Array.from({ length: 30 }, (_, index) => 20746 + index), "days");
+  equal(days.seconds, [300, 0, 0, 0, 0, 900, 0, 0, 0, 0, 0, 0, 720, 0, 0, 0, 0, 0, 0, 0, 0, 3600, 0, 900, 0, 0, 1200, 600, 1500, 1230], "daily time");
+  equal(days.cycles, [1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 12, 0, 2, 0, 0, 4, 2, 5, 4], "daily cycles");
+  equal([days.total("time"), days.practiced, days.counted], [insights.last30, 9, 30], "daily totals");
+  equal([weeks.starts, weeks.seconds], [insights.weekStarts, insights.weekTotals], "weeks");
+  equal(weeks.cycles, [0, 0, 4, 0, 6, 12, 0, 4, 2, 0, 18, 11], "weekly cycles");
+  equal(weeks.practices, [0, 0, 1, 0, 1, 6, 0, 2, 1, 0, 3, 4], "weekly practices");
+  equal(months.starts, [20423, 20454, 20485, 20513, 20544, 20574, 20605, 20635, 20666, 20697, 20727, 20758], "months");
+  equal(months.seconds, [0, 0, 0, 0, 0, 0, 0, 0, 0, 3000, 4800, 9750], "monthly time");
+  equal(months.cycles, [0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 16, 31], "monthly cycles");
+  equal(months.practices, [0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 8, 8], "monthly practices");
+  equal([days.title, weeks.title, months.title],
+    ["Each day · last 30 days", "Each week · last 12 weeks", "Each month · last 12 months"], "titles");
+  equal(days.labels, ["20 Oct", "4 Nov", "Today"], "daily labels");
+  equal(weeks.labels, ["31 Aug", "12 Oct", "This week"], "weekly labels");
+  equal(months.labels, ["Dec 2025", "Jun 2026", "This month"], "monthly labels");
+  equal([days.bar(0, "time"), weeks.bar(11, "cycles"), months.bar(11, "cycles")],
+    ["Tuesday, 20 October: 5 min", "Week of 16 Nov: 11 cycles", "November 2026: 31 cycles"], "bars");
+  const values = (series, measure) => series.summary(measure).map((stat) => stat.value);
+  equal(days.summary("time").map((stat) => stat.title), ["Total", "Average a day", "Best day", "Days practiced"], "daily titles");
+  equal(values(days, "time"), ["3 hr 3 min", "6 min", "1 hr", "9 of 30"], "daily summary");
+  equal(values(days, "cycles"), ["35 cycles", "1.2 cycles", "12 cycles", "9 of 30"], "daily cycles summary");
+  equal(weeks.summary("time").map((stat) => stat.title), ["Total", "Average a week", "Best week", "Weeks practiced"], "weekly titles");
+  equal(values(weeks, "time"), ["4 hr 53 min", "24 min", "1 hr 35 min", "7 of 12"], "weekly summary");
+  equal(values(weeks, "cycles"), ["57 cycles", "4.8 cycles", "18 cycles", "7 of 12"], "weekly cycles summary");
+  equal(months.summary("time").map((stat) => stat.title), ["Total", "Average a month", "Best month", "Months practiced"], "monthly titles");
+  equal(values(months, "time"), ["4 hr 53 min", "24 min", "2 hr 43 min", "3 of 12"], "monthly summary");
+  equal(values(months, "cycles"), ["57 cycles", "4.8 cycles", "31 cycles", "3 of 12"], "monthly cycles summary");
+  equal(weeks.countedNote, "the 12 weeks shown", "counted");
+  equal(weeks.summary("cycles").map((stat) => stat.help), ["Cycles completed in the last 12 weeks", "The total divided by the 12 weeks shown",
+    "The most in one week of the last 12 weeks", "Weeks with a practice, of the 12 weeks shown"], "what each number means");
+  equal(weeks.spoken("time").startsWith("Time practiced each week · last 12 weeks, oldest first: Week of 31 Aug: 0 min; Week of 7 Sep: 0 min; Week of 14 Sep: 20 min;"), true, "spoken");
+  // A newer practitioner's averages and counts run from their first practice, not from before it.
+  const day = (offset, seconds) => {
+    const { year, month, day: date } = CivilDate.fromDayNumber(TODAY - offset);
+    return record(`d${offset}`, `${year}-${String(month).padStart(2, "0")}-${String(date).padStart(2, "0")}T07:00:00+05:30`, seconds);
+  };
+  const newer = new PracticeInsights(new PracticeHistory([day(9, 600), day(2, 1500), day(0, 300)]), TODAY, MONDAY);
+  equal(newer.series.map((series) => series.counted), [10, 2, 1], "counted from the first practice");
+  equal(values(newer.seriesFor("days"), "time"), ["40 min", "4 min", "25 min", "3 of 10"], "newer daily");
+  equal(newer.seriesFor("days").countedNote, "the 10 days since your first practice", "newer counted");
+  equal(newer.seriesFor("days").summary("time")[0].help, "Time practiced in the last 30 days", "newer total");
+  equal(values(newer.seriesFor("weeks"), "cycles"), ["3 cycles", "1.5 cycles", "2 cycles", "2 of 2"], "newer weekly");
+  equal(values(newer.seriesFor("months"), "cycles"), ["3 cycles", "3 cycles", "3 cycles", "1 of 1"], "newer monthly");
+  equal(new PracticeInsights(new PracticeHistory([day(0, 300)]), TODAY, MONDAY).seriesFor("days").average("cycles"), "1 cycle", "one cycle");
+  equal([HistoryText.shortMonth(TODAY), HistoryText.monthTitle(TODAY)], ["Nov 2026", "November 2026"], "months' words");
+  const december = new PracticeInsights(new PracticeHistory(), CivilDate.dayNumber(2026, 12, 31), 0);
+  equal(december.seriesFor("months").labels, ["Jan 2026", "Jul 2026", "This month"], "December");
+  equal(december.seriesFor("weeks").starts.at(-1), CivilDate.dayNumber(2026, 12, 27), "Sunday first");
+});
+
+check("each cycle's step times", () => {
+  const start = "2026-11-18T06:00:00+05:30";
+  const rows = [[61, 52, 48, 57, 30], [58, 50, 49, 55, 31]];
+  const detailed = makeRecord({ id: "detailed", start, seconds: 491, cycles: 2, planned: 3, timing: "freestyle",
+    steps: [119, 102, 97, 112, 61], cycleSteps: rows, device: "mac" });
+  equal(cycleRows(detailed), rows, "rows");
+  equal(recordJSON(detailed), '{"id":"detailed","start":"2026-11-18T06:00:00+05:30","seconds":491,"cycles":2,"planned":3,"timing":"freestyle","steps":[119,102,97,112,61],"cycleSteps":[61,52,48,57,30,58,50,49,55,31],"device":"mac"}', "flat in files");
+  equal(PracticeHistory.read(new PracticeHistory([detailed]).document()).history.records.map(recordJSON), [recordJSON(detailed)], "round trip");
+  const single = makeRecord({ id: "single", start, seconds: 300, cycles: 1, planned: 1, timing: PER_STEP, steps: [60, 60, 60, 60, 60], device: "web" });
+  equal(cycleRows(single), [[60, 60, 60, 60, 60]], "a single cycle");
+  equal(cycleRows(record("older", start, 600, 2)), null, "kept before");
+  equal(cycleRows(manuallyAddedRecord("manual", start, 600, 2)), null, "manual");
+  for (const bad of [[[61, 52, 48, 57, 30]], [[61, 52, 48, 57], [58, 50, 49, 55]], [[61, 52, 48, 57, 30], [58, 50, 49, 55, -1]]]) {
+    equal(makeRecord({ id: "bad", start, seconds: 491, cycles: 2, planned: 3, timing: "freestyle", cycleSteps: bad }), null, `bad ${JSON.stringify(bad)}`);
+  }
+  equal(makeRecord({ id: "none", start, seconds: 0, cycles: 0, planned: 1, timing: "freestyle", cycleSteps: [] }), null, "no cycles");
+  equal(makeRecord({ id: "manual", start, seconds: 600, cycles: 2, planned: 2, timing: "freestyle",
+    cycleSteps: [[60, 60, 60, 60, 60], [60, 60, 60, 60, 60]], manual: true }), null, "manual with rows");
+  const read = (cycleSteps) => recordFromJSON({ id: "x", start, seconds: 491, cycles: 2, planned: 3, timing: "freestyle", cycleSteps });
+  equal(cycleRows(read([61, 52, 48, 57, 30, 58, 50, 49, 55, 31])), rows, "read flat");
+  equal(read(null)?.cycleSteps, null, "null");
+  for (const bad of [[61, 52, 48, 57, 30], [[61, 52, 48, 57, 30], [58, 50, 49, 55, 31]], [61, 52, 48, 57, 30, 58, 50, 49, 55, 31.5],
+    [61, 52, 48, 57, 30, 58, 50, 49, 55, true], [], "61"]) {
+    equal(read(bad), null, `reads ${JSON.stringify(bad)}`);
+  }
 });
 
 check("weekly cycle average", () => {
@@ -298,6 +393,7 @@ check("practices from the engine", () => {
   const finished = recordFromEngine("x", start, engine, "web");
   equal([finished.seconds, finished.cycles, finished.planned, finished.timing, finished.steps, finished.device, finished.start],
     [300, 2, 2, PER_STEP, [60, 60, 60, 60, 60], "web", "2026-11-18T06:00:00+05:30"], "the record");
+  equal(finished.cycleSteps, [[30, 30, 30, 30, 30], [30, 30, 30, 30, 30]], "each cycle's steps");
   const short = new SessionEngine(0);
   short.begin(new SessionConfiguration(3, PER_STEP, 1, 0), 0);
   short.tick(20);

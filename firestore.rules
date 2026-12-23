@@ -12,15 +12,22 @@ service cloud.firestore {
         && count(r.steps[0], 0, 10000000) && count(r.steps[1], 0, 10000000)
         && count(r.steps[2], 0, 10000000) && count(r.steps[3], 0, 10000000) && count(r.steps[4], 0, 10000000));
     }
+    // Each complete cycle's five step times, flat (Firestore keeps no lists within lists). Rules can't
+    // read every number, so the apps check them on reading, as they do backups.
+    function optionalCycleSteps(r) {
+      return !('cycleSteps' in r) || r.cycleSteps == null
+        || (r.cycleSteps is list && r.cycles >= 1 && r.cycleSteps.size() == r.cycles * 5);
+    }
     function record(r, id) {
-      return r is map && r.keys().hasOnly(['id','start','seconds','cycles','planned','timing','steps','device','manual'])
+      return r is map && r.keys().hasOnly(['id','start','seconds','cycles','planned','timing','steps','cycleSteps','device','manual'])
         && r.id == id && r.start is string && r.start.size() <= 25
         && r.start.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})')
         && count(r.seconds, 0, 10000000) && count(r.planned, 1, 108) && count(r.cycles, 0, r.planned)
-        && r.timing in ['perStep','total','freestyle'] && optionalSteps(r)
+        && r.timing in ['perStep','total','freestyle'] && optionalSteps(r) && optionalCycleSteps(r)
         && (!('device' in r) || r.device == null || (r.device is string && r.device.size() > 0 && r.device.size() <= 40))
         && (!('manual' in r) || (r.manual is bool && (!r.manual || (r.cycles == r.planned
-          && count(r.seconds, 1, 86400) && (!('steps' in r) || r.steps == null)))));
+          && count(r.seconds, 1, 86400) && (!('steps' in r) || r.steps == null)
+          && (!('cycleSteps' in r) || r.cycleSteps == null)))));
     }
     function valid(d) {
       return d.keys().hasOnly(['id','schemaVersion','originInstallationId','writerRevision','operationId','deleted','record','updatedAt'])

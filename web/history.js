@@ -117,18 +117,40 @@ const [MINIMUM_CYCLES, MAXIMUM_CYCLES] = SessionConfiguration.cycleRange;
 
 const isCount = (value, high) => Number.isInteger(value) && value >= 0 && value <= high;
 
+const isStepList = (list) => Array.isArray(list) && list.length === STAGES.length
+  && list.every((value) => isCount(value, MAXIMUM_SECONDS));
+
 /// One practice, as kept in the history and written to backups: { id, start, seconds, cycles, planned,
-/// timing, steps, device, time }, `time` being the parsed start. Null when any field is wrong.
-export function makeRecord({ id, start, seconds, cycles, planned, timing, steps = null, device = null, manual = false }) {
+/// timing, steps, cycleSteps, device, time }, `time` being the parsed start. Null when any field is wrong.
+/// `cycleSteps`: each complete cycle's time in each of the five steps, first cycle first, when known (since
+/// 1.8.4); written flat, five numbers a cycle, because Firestore keeps no lists within lists.
+export function makeRecord({ id, start, seconds, cycles, planned, timing, steps = null, cycleSteps = null, device = null, manual = false }) {
   const time = parsePracticeTime(start);
   if (typeof id !== "string" || id.length < 1 || id.length > 100 || !time || !isCount(seconds, MAXIMUM_SECONDS)
       || !Number.isInteger(planned) || planned < MINIMUM_CYCLES || planned > MAXIMUM_CYCLES
       || !isCount(cycles, planned) || !TIMINGS.includes(timing)) return null;
-  if (steps != null && (!Array.isArray(steps) || steps.length !== STAGES.length
-      || !steps.every((value) => isCount(value, MAXIMUM_SECONDS)))) return null;
+  if (steps != null && !isStepList(steps)) return null;
+  if (cycleSteps != null && (!Array.isArray(cycleSteps) || cycles < 1 || cycleSteps.length !== cycles
+      || !cycleSteps.every(isStepList))) return null;
   if (device != null && (typeof device !== "string" || device.length < 1 || device.length > 40)) return null;
-  if (typeof manual !== "boolean" || (manual && (cycles !== planned || seconds < 1 || seconds > 86400 || steps != null))) return null;
-  return Object.freeze({ id, start, seconds, cycles, planned, timing, steps: steps && Object.freeze([...steps]), device, manual, time });
+  if (typeof manual !== "boolean" || (manual && (cycles !== planned || seconds < 1 || seconds > 86400
+      || steps != null || cycleSteps != null))) return null;
+  return Object.freeze({ id, start, seconds, cycles, planned, timing, steps: steps && Object.freeze([...steps]),
+    cycleSteps: cycleSteps && Object.freeze(cycleSteps.map((cycle) => Object.freeze([...cycle]))), device, manual, time });
+}
+
+/// The history's table of cycles by steps: a row for each cycle, its five step times. Known for every
+/// practice the app timed since 1.8.4, and for any single cycle whose steps were kept; null otherwise.
+export function cycleRows(record) {
+  if (record.cycleSteps) return record.cycleSteps;
+  if (record.steps && record.cycles === 1) return [record.steps];
+  return null;
+}
+
+/// Five numbers a cycle, as files and Firestore keep them, back into a row for each cycle.
+function rowsOf(flat) {
+  if (flat.length === 0 || flat.length % STAGES.length !== 0) return null;
+  return Array.from({ length: flat.length / STAGES.length }, (_, row) => flat.slice(row * STAGES.length, (row + 1) * STAGES.length));
 }
 
 /// A completed practice elsewhere. Only its aggregate time is known; individual form times are not.
@@ -147,7 +169,8 @@ export function recordFromEngine(id, start, engine, device) {
   const seconds = Math.round(cycles.reduce((sum, cycle) => sum + cycle.reduce((total, time) => total + time, 0), 0));
   return makeRecord({
     id, start: practiceTimeText(start), seconds, cycles: engine.completedCycles,
-    planned: engine.configuration.cycles, timing: engine.configuration.timing, steps, device,
+    planned: engine.configuration.cycles, timing: engine.configuration.timing, steps,
+    cycleSteps: cycles.map((cycle) => cycle.map((time) => Math.round(time))), device,
   });
 }
 
@@ -171,13 +194,22 @@ export function recordFromJSON(value) {
     steps = value.steps.map(integer);
     if (steps.includes(null)) return null;
   }
+  let cycleSteps = null;
+  if (value.cycleSteps != null) {
+    if (!Array.isArray(value.cycleSteps)) return null;
+    const numbers = value.cycleSteps.map(integer);
+    if (numbers.includes(null)) return null;
+    cycleSteps = rowsOf(numbers);
+    if (!cycleSteps) return null;
+  }
   let device = null;
   if (value.device != null) {
     if (typeof value.device !== "string") return null;
     device = value.device;
   }
   if ("manual" in value && typeof value.manual !== "boolean") return null;
-  return makeRecord({ id: value.id, start: value.start, seconds, cycles, planned, timing: value.timing, steps, device, manual: value.manual ?? false });
+  return makeRecord({ id: value.id, start: value.start, seconds, cycles, planned, timing: value.timing, steps, cycleSteps,
+    device, manual: value.manual ?? false });
 }
 
 /// One line of JSON, its fields in a fixed order.
@@ -185,6 +217,7 @@ export function recordJSON(record) {
   const fields = { id: record.id, start: record.start, seconds: record.seconds, cycles: record.cycles,
     planned: record.planned, timing: record.timing };
   if (record.steps) fields.steps = record.steps;
+  if (record.cycleSteps) fields.cycleSteps = record.cycleSteps.flat();
   if (record.device != null) fields.device = record.device;
   if (record.manual) fields.manual = true;
   return JSON.stringify(fields);
@@ -379,10 +412,110 @@ const SUGGESTIONS = {
 
 const emptyTotals = () => ({ seconds: 0, practices: 0, cycles: 0 });
 
+/// The last four weeks against the four before.
+function trendOf(recent, previous) {
+  if (recent === 0 && previous === 0) return "resting";
+  if (previous === 0) return "beginning";
+  const change = (recent - previous) / previous;
+  return change > 0.1 ? "rising" : change < -0.1 ? "easing" : "steady";
+}
+
+const UNITS = { days: "day", weeks: "week", months: "month" };
+
+/// One trend chart (PracticeInsights.Series): each day, week or month of its span, oldest first, the last
+/// being today, this week or this month; with its time, cycles and practices. `measure` is "time" or "cycles".
+export class TrendSeries {
+  constructor(scale, starts, seconds, cycles, practices, counted) {
+    this.scale = scale;
+    /// The first day of each period.
+    this.starts = starts;
+    this.seconds = seconds;
+    this.cycles = cycles;
+    this.practices = practices;
+    /// The periods an average and the count practiced are taken over: all of them, or those since the one
+    /// with the first practice.
+    this.counted = counted;
+  }
+
+  values(measure) { return measure === "time" ? this.seconds : this.cycles; }
+  total(measure) { return this.values(measure).reduce((sum, value) => sum + value, 0); }
+  best(measure) { return Math.max(0, ...this.values(measure)); }
+  /// Periods with a practice begun in them.
+  get practiced() { return this.practices.filter((count) => count > 0).length; }
+
+  get #unit() { return UNITS[this.scale]; }
+
+  /// "Each day · last 30 days"
+  get title() { return `Each ${this.#unit} · last ${HistoryText.count(this.starts.length, this.#unit)}`; }
+
+  /// Under the bars: the first period, the middle one, and the current one.
+  get labels() {
+    const [first, middle] = [this.starts[0], this.starts[div(this.starts.length, 2)]];
+    if (this.scale === "days") return [HistoryText.shortDate(first), HistoryText.shortDate(middle), "Today"];
+    if (this.scale === "weeks") return [HistoryText.shortDate(first), HistoryText.shortDate(middle), "This week"];
+    return [HistoryText.shortMonth(first), HistoryText.shortMonth(middle), "This month"];
+  }
+
+  /// One bar's period: "Wednesday, 18 November", "Week of 16 Nov", "November 2026".
+  period(index) {
+    if (this.scale === "days") return HistoryText.dayTitle(this.starts[index]);
+    if (this.scale === "weeks") return `Week of ${HistoryText.shortDate(this.starts[index])}`;
+    return HistoryText.monthTitle(this.starts[index]);
+  }
+
+  /// "45 min" or "3 cycles".
+  static amount(value, measure) { return measure === "time" ? HistoryText.minutes(value) : HistoryText.count(value, "cycle"); }
+
+  /// One bar, for its tooltip and screen readers: "Wednesday, 18 November: 45 min".
+  bar(index, measure) { return `${this.period(index)}: ${TrendSeries.amount(this.values(measure)[index], measure)}`; }
+
+  /// The chart for screen readers: what it counts, then each bar, oldest first.
+  spoken(measure) {
+    return `${measure === "time" ? "Time practiced" : "Cycles completed"} ${this.title.toLowerCase()}, oldest first: `
+      + this.starts.map((_, index) => this.bar(index, measure)).join("; ");
+  }
+
+  /// The four numbers under the chart, each { title, value, help }: the total, the average, the best
+  /// period, and the periods practiced.
+  summary(measure) {
+    const unit = this.#unit;
+    const Unit = `${unit[0].toUpperCase()}${unit.slice(1)}`;
+    const best = this.best(measure);
+    const span = `the last ${HistoryText.count(this.starts.length, unit)}`;
+    return [
+      { title: "Total", value: TrendSeries.amount(this.total(measure), measure),
+        help: `${measure === "time" ? "Time practiced" : "Cycles completed"} in ${span}` },
+      { title: `Average a ${unit}`, value: this.average(measure), help: `The total divided by ${this.countedNote}` },
+      { title: `Best ${unit}`, value: best > 0 ? TrendSeries.amount(best, measure) : "—", help: `The most in one ${unit} of ${span}` },
+      { title: `${Unit}s practiced`, value: this.counted > 0 ? `${this.practiced} of ${this.counted}` : "—",
+        help: `${Unit}s with a practice, of ${this.countedNote}` },
+    ];
+  }
+
+  /// The total over the periods counted, to the minute, or to a tenth of a cycle.
+  average(measure) {
+    const counted = this.counted;
+    if (counted <= 0) return "—";
+    const total = this.total(measure);
+    if (measure === "time") return HistoryText.minutes(div(2 * total + counted, 2 * counted));
+    const tenths = div(20 * total + counted, 2 * counted);
+    return tenths % 10 === 0 ? HistoryText.count(div(tenths, 10), "cycle") : `${div(tenths, 10)}.${tenths % 10} cycles`;
+  }
+
+  /// What the average and the count practiced are taken over.
+  get countedNote() {
+    return this.counted === this.starts.length
+      ? `the ${HistoryText.count(this.counted, this.#unit)} shown`
+      : `the ${HistoryText.count(this.counted, this.#unit)} since your first practice`;
+  }
+}
+
 /// What the history says, as the journey screen shows it: totals, streaks, the trend over recent weeks,
 /// and the hours of the week the practitioner tends to practice. `firstWeekday`: 0 is Sunday.
 export class PracticeInsights {
   static weeksShown = 12;
+  static daysShown = 30;
+  static monthsShown = 12;
   /// The hours of the week are read from the last twelve weeks.
   static rhythmDays = 84;
 
@@ -435,14 +568,18 @@ export class PracticeInsights {
     this.previous7 = span(today - 13, today - 7);
     this.last30 = span(today - 29, today);
     this.previous30 = span(today - 59, today - 30);
+    const count = (from, to, field) => {
+      let sum = 0;
+      for (let day = from; day <= to; day += 1) sum += days.get(day)?.[field] ?? 0;
+      return sum;
+    };
     this.recent28 = span(today - 27, today);
     this.previous28 = span(today - 55, today - 28);
-    if (this.recent28 === 0 && this.previous28 === 0) this.trend = "resting";
-    else if (this.previous28 === 0) this.trend = "beginning";
-    else {
-      const change = (this.recent28 - this.previous28) / this.previous28;
-      this.trend = change > 0.1 ? "rising" : change < -0.1 ? "easing" : "steady";
-    }
+    this.recentCycles28 = count(today - 27, today, "cycles");
+    this.previousCycles28 = count(today - 55, today - 28, "cycles");
+    /// The time practiced in the last four weeks against the four before; and the cycles completed.
+    this.trend = trendOf(this.recent28, this.previous28);
+    this.cycleTrend = trendOf(this.recentCycles28, this.previousCycles28);
 
     // A streak lives on through today until the day is over.
     let streak = 0;
@@ -463,6 +600,35 @@ export class PracticeInsights {
     this.weekStarts = Array.from({ length: PracticeInsights.weeksShown },
       (_, index) => thisWeek - 7 * (PracticeInsights.weeksShown - 1 - index));
     this.weekTotals = this.weekStarts.map((start) => span(start, start + 6));
+
+    // Each period runs to the day before the next begins; the last, to the end of its week or month.
+    const current = CivilDate.fromDayNumber(today);
+    const monthStarts = Array.from({ length: PracticeInsights.monthsShown }, (_, index) => {
+      const month = current.year * 12 + current.month - 1 - (PracticeInsights.monthsShown - 1 - index);
+      return CivilDate.dayNumber(div(month, 12), (month % 12) + 1, 1);
+    });
+    const nextMonth = current.month === 12 ? CivilDate.dayNumber(current.year + 1, 1, 1)
+      : CivilDate.dayNumber(current.year, current.month + 1, 1);
+    const firstDay = this.firstDay;
+    const series = (scale, starts, end) => {
+      const ends = [...starts.slice(1).map((start) => start - 1), end];
+      // From the period with the first practice; none when there's no practice yet.
+      let counted = 0;
+      if (firstDay != null && firstDay <= today) {
+        let index = 0;
+        starts.forEach((start, position) => { if (start <= firstDay) index = position; });
+        counted = starts.length - index;
+      }
+      return new TrendSeries(scale, starts, starts.map((start, index) => span(start, ends[index])),
+        starts.map((start, index) => count(start, ends[index], "cycles")),
+        starts.map((start, index) => count(start, ends[index], "practices")), counted);
+    };
+    /// Each of the last 30 days, of the last 12 weeks, and of the last 12 months.
+    this.series = [
+      series("days", Array.from({ length: PracticeInsights.daysShown }, (_, index) => today - (PracticeInsights.daysShown - 1) + index), today),
+      series("weeks", this.weekStarts, thisWeek + 6),
+      series("months", monthStarts, nextMonth - 1),
+    ];
 
     // The part of the day with the most practice, and the waking part with the least.
     const bands = Object.fromEntries(BANDS.map((band) => [band, 0]));
@@ -498,6 +664,8 @@ export class PracticeInsights {
   }
 
   totals(day) { return this.days.get(day) ?? emptyTotals(); }
+
+  seriesFor(scale) { return this.series.find((series) => series.scale === scale); }
 
   /// How brightly a day shows on the calendar, from 0 (no practice) to 4 (a full day).
   level(day) {
@@ -544,19 +712,29 @@ export class PracticeInsights {
     return this.last7Cycles > 0 ? Math.round(this.last7 / this.last7Cycles) : null;
   }
 
-  get trendTitle() {
-    return { rising: "Rising", steady: "Steady", easing: "Easing off", beginning: "Beginning", resting: "Resting" }[this.trend];
+  trendFor(measure) { return measure === "time" ? this.trend : this.cycleTrend; }
+
+  /// What the trend card counts: "Trend · time practiced".
+  static trendEyebrow(measure) { return measure === "time" ? "Trend · time practiced" : "Trend · cycles completed"; }
+
+  trendTitle(measure) {
+    return { rising: "Rising", steady: "Steady", easing: "Easing off", beginning: "Beginning", resting: "Resting" }[this.trendFor(measure)];
   }
 
-  get trendDetail() {
-    const recent = HistoryText.minutes(this.recent28);
-    if (this.trend === "rising" || this.trend === "easing") {
-      const change = Math.abs((this.recent28 - this.previous28) / this.previous28);
-      return `${recent} in the last four weeks, ${this.trend === "rising" ? "up" : "down"} ${Math.round(change * 100)}% on the four before.`;
+  /// The last four weeks against the four before, saying what's counted.
+  trendDetail(measure) {
+    const [recent, previous] = measure === "time" ? [this.recent28, this.previous28] : [this.recentCycles28, this.previousCycles28];
+    const amount = measure === "time" ? `${HistoryText.minutes(recent)} practiced` : `${HistoryText.count(recent, "cycle")} completed`;
+    const before = measure === "time" ? HistoryText.minutes(previous) : String(previous);
+    const trend = this.trendFor(measure);
+    if (trend === "rising" || trend === "easing") {
+      const change = Math.round((Math.abs(recent - previous) / previous) * 100);
+      return `${amount} in the last 4 weeks, ${recent > previous ? "up" : "down"} ${change}% from ${before} in the 4 weeks before.`;
     }
-    if (this.trend === "steady") return `${recent} in the last four weeks, much as in the four before.`;
-    if (this.trend === "beginning") return `${recent} in the last four weeks, your first. Keep going, and your trend will show here.`;
-    return "No practice in the last eight weeks. A single cycle begins again.";
+    if (trend === "steady") return `${amount} in the last 4 weeks, about the same as the ${before} in the 4 weeks before.`;
+    if (trend === "beginning") return `${amount} in the last 4 weeks, and none in the 4 weeks before. Keep going, and your trend will show here.`;
+    return measure === "time" ? "No practice in the last 8 weeks. A single cycle begins again."
+      : "No cycles completed in the last 8 weeks. A single cycle begins again.";
   }
 
   /// A few plain sentences about when the practitioner practices, and when they might.
@@ -627,6 +805,18 @@ export const HistoryText = {
   shortDate(day) {
     const { month, day: date } = CivilDate.fromDayNumber(day);
     return `${date} ${HistoryText.months[month - 1].slice(0, 3)}`;
+  },
+
+  /// "Nov 2026"
+  shortMonth(day) {
+    const { year, month } = CivilDate.fromDayNumber(day);
+    return `${HistoryText.months[month - 1].slice(0, 3)} ${year}`;
+  },
+
+  /// "November 2026"
+  monthTitle(day) {
+    const { year, month } = CivilDate.fromDayNumber(day);
+    return `${HistoryText.months[month - 1]} ${year}`;
   },
 
   /// "6:42 am"

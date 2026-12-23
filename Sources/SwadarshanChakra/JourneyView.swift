@@ -11,10 +11,14 @@ struct JourneyView: View {
     /// The window's compact sizes.
     let compact: Bool
     var addedPractice: PracticeRecord? = nil
+    /// For the preview captures: a practice to show open, and what the trend counts.
+    var expandedOnAppear: String? = nil
+    var measureOnAppear: PracticeInsights.Measure? = nil
     @State private var month: CivilDate?
     @State private var selectedDay: Int?
     @State private var expandedPractice: String?
     @State private var visiblePractices = 5
+    @State private var trendMeasure: PracticeInsights.Measure = .time
 
     /// The calendar and sessions share a row from 760 points; patterns always follow below.
     enum Arrangement { case wide, medium, narrow }
@@ -27,6 +31,13 @@ struct JourneyView: View {
     private var cardPadding: CGFloat { dense ? 16 : 20 }
     private var gap: CGFloat { dense ? 14 : 16 }
     private var calendarWidth: CGFloat { arrangement == .wide ? 440 : 370 }
+    /// The sessions card's width: beside the calendar, or the whole width below it.
+    private var sessionsWidth: CGFloat { arrangement == .narrow ? width : width - calendarWidth - gap }
+    /// A practice's step-by-step table takes the compact columns in a compact window, as the completion
+    /// screen's does, and when its box is narrow, as on the web; on a wide screen it's no wider than the
+    /// completion screen's.
+    private var compactSteps: Bool { compact || min(sessionsWidth - 2 * cardPadding - 28, Self.stepTableWidth) < 510 }
+    static let stepTableWidth = TimeSummaryPanel.maximumWidth - 56
 
     var body: some View {
         let insights = model.insights
@@ -63,6 +74,10 @@ struct JourneyView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your practice history")
         .accessibilityIdentifier("journey")
+        .onAppear {
+            if let expandedOnAppear { expandedPractice = expandedOnAppear }
+            if let measureOnAppear { trendMeasure = measureOnAppear }
+        }
         .onChange(of: addedPractice) { record in
             guard let record else { return }
             month = CivilDate(dayNumber: record.day)
@@ -355,23 +370,28 @@ struct JourneyView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(HistoryText.date(record.day)), \(Journey.line(record))")
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            .accessibilityHint(record.manual ? "Show average time per step" : "Show the time spent in each form")
+            .accessibilityHint(record.manual ? "Show average time per step" : "Show the time in each step, cycle by cycle")
             .accessibilityIdentifier("practice-\(record.id)")
             if expanded {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(record.completed ? "Completed" : "Ended early")
                         .font(.system(size: 12, weight: .medium)).foregroundColor(Palette.muted)
-                    if let steps = record.steps {
-                        Eyebrow(text: "TIME BY FORM · ALL CYCLES")
-                        ForEach(Stage.all) { stage in
-                            HStack(spacing: 12) {
-                                Text(String(format: "%02d", stage.id)).font(.system(size: 10)).foregroundColor(Palette.gold)
-                                Text(stage.title).font(Palette.hindi(14)).foregroundColor(Palette.ivory)
-                                Spacer(minLength: 0)
-                                Text(TimeText.elapsed(Double(steps[stage.id - 1])))
-                                    .font(.system(size: 13)).monospacedDigit().foregroundColor(Palette.ivory)
-                            }
-                        }
+                    if let rows = record.cycleRows {
+                        Eyebrow(text: "STEP BY STEP")
+                        // Every row shows: the history scrolls, not the table.
+                        StepTable(cycles: rows.map { $0.map(Double.init) }, compact: compactSteps, visibleRows: rows.count)
+                            .frame(maxWidth: Self.stepTableWidth, alignment: .leading)
+                            .accessibilityIdentifier("practice-steps")
+                    } else if let steps = record.steps {
+                        // Kept before each cycle's times were: only all its cycles together.
+                        Eyebrow(text: "STEP BY STEP")
+                        StepTable(cycles: [], together: steps.map(Double.init), cycleCount: record.cycles,
+                                  compact: compactSteps, visibleRows: 1)
+                            .frame(maxWidth: Self.stepTableWidth, alignment: .leading)
+                            .accessibilityIdentifier("practice-steps")
+                        Text("Each cycle’s own times weren’t kept for this practice, only all its cycles together.")
+                            .font(.system(size: 12)).foregroundColor(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else if let average = record.averageSecondsPerStep {
                         HStack {
                             Text("Average per step").font(.system(size: 13))
@@ -383,7 +403,7 @@ struct JourneyView: View {
                             .font(.system(size: 12)).foregroundColor(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Text("Time by form wasn’t saved for this practice.").font(.system(size: 13)).foregroundColor(Palette.muted)
+                        Text("Step times weren’t saved for this practice.").font(.system(size: 13)).foregroundColor(Palette.muted)
                     }
                     if let device = record.device {
                         Text("Practiced on \(device == "mac" ? "Mac" : (device == "web" ? "Web" : device))")
@@ -435,61 +455,136 @@ struct JourneyView: View {
 
     // MARK: Trend
 
+    /// What it counts and how the last four weeks went, then each of the last 30 days, 12 weeks and 12
+    /// months, each with its total, average, best and periods practiced: side by side when the card is wide,
+    /// one above another when it isn't.
     private func trendCard(_ insights: PracticeInsights) -> some View {
-        let most = max(insights.weekTotals.max() ?? 0, 1)
+        let measure = trendMeasure
+        let inner = width - 2 * cardPadding
+        let beside = inner >= 960
+        let chartGap: CGFloat = beside ? 32 : 24
+        let chartWidth = beside ? ((inner - 2 * chartGap) / 3).rounded(.down) : inner
         return VStack(alignment: .leading, spacing: dense ? 10 : 12) {
-            Eyebrow(text: "TREND · LAST 12 WEEKS")
+            HStack(alignment: .center, spacing: 12) {
+                Eyebrow(text: PracticeInsights.trendEyebrow(measure).uppercased())
+                    .accessibilityIdentifier("trend-eyebrow")
+                Spacer(minLength: 0)
+                measureSwitch
+            }
             HStack(spacing: 10) {
-                Image(systemName: Journey.trendSymbol(insights.trend))
+                Image(systemName: Journey.trendSymbol(insights.trend(measure)))
                     .font(.system(size: 17, weight: .regular)).foregroundColor(Palette.gold)
-                Text(insights.trendTitle)
+                Text(insights.trendTitle(measure))
                     .font(.system(size: dense ? 22 : 25, weight: .regular, design: .serif)).foregroundColor(Palette.ivory)
                     .accessibilityIdentifier("trend-title")
             }
-            Text(insights.trendDetail).font(.system(size: 12)).foregroundColor(Palette.muted)
+            Text(insights.trendDetail(measure)).font(.system(size: 12)).foregroundColor(Palette.muted)
                 .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-            // When the card beside it is taller, the chart grows, up to a point, and sits at the foot of the card.
-            Spacer(minLength: 0)
+                .accessibilityIdentifier("trend-detail")
+            let layout = beside ? AnyLayout(HStackLayout(alignment: .top, spacing: chartGap))
+                                : AnyLayout(VStackLayout(alignment: .leading, spacing: chartGap))
+            layout {
+                ForEach(PracticeInsights.Scale.allCases, id: \.self) { scale in
+                    trendChart(insights.series(scale), measure: measure, width: chartWidth)
+                        .frame(width: chartWidth, alignment: .topLeading)
+                }
+            }
+            .padding(.top, 10)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .journeyCard(padding: cardPadding)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("trend")
+    }
+
+    /// Time or cycles, for the headline and all three charts.
+    private var measureSwitch: some View {
+        HStack(spacing: 2) {
+            ForEach(PracticeInsights.Measure.allCases, id: \.self) { measure in
+                let selected = trendMeasure == measure
+                Button { trendMeasure = measure } label: {
+                    Text(measure == .time ? "Time" : "Cycles")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(selected ? Palette.gold : Palette.muted)
+                        .padding(.horizontal, 11).padding(.vertical, 4)
+                        .background(selected ? Palette.gold.opacity(0.14) : Color.clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(measure == .time ? "Count the time practiced" : "Count the cycles completed")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("trend-measure-\(measure.rawValue)")
+            }
+        }
+        .padding(2)
+        .overlay(Capsule().stroke(Palette.ivory.opacity(0.14), lineWidth: 0.7))
+        .fixedSize()
+    }
+
+    /// One span's bars, this period's dimmer as it isn't over; then what they add up to.
+    private func trendChart(_ series: PracticeInsights.Series, measure: PracticeInsights.Measure, width: CGFloat) -> some View {
+        let values = series.values(measure)
+        let most = max(values.max() ?? 0, 1)
+        let daily = series.scale == .days
+        let spacing: CGFloat = daily ? (dense ? 2 : 3) : (dense ? 5 : 7)
+        let labels = series.labels
+        let stats = series.summary(measure)
+        let columns = width >= 520 ? 4 : 2
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(series.title.uppercased())
+                .font(.system(size: 9, weight: .medium)).tracking(1.4).foregroundColor(Palette.muted)
             VStack(spacing: 6) {
                 GeometryReader { chart in
-                    HStack(alignment: .bottom, spacing: dense ? 5 : 7) {
-                        ForEach(insights.weekTotals.indices, id: \.self) { index in
-                            let seconds = insights.weekTotals[index]
-                            let current = index == insights.weekTotals.count - 1
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(seconds == 0 ? Palette.ivory.opacity(0.07)
+                    HStack(alignment: .bottom, spacing: spacing) {
+                        ForEach(values.indices, id: \.self) { index in
+                            let value = values[index]
+                            let current = index == values.count - 1
+                            RoundedRectangle(cornerRadius: daily ? 2 : 3)
+                                .fill(value == 0 ? Palette.ivory.opacity(0.07)
                                       : (current ? Palette.gold.opacity(0.5) : Palette.gold.opacity(0.88)))
-                                .frame(height: seconds == 0 ? 2 : max(4, chart.size.height * CGFloat(seconds) / CGFloat(most)))
+                                .frame(height: value == 0 ? 2 : max(4, chart.size.height * CGFloat(value) / CGFloat(most)))
                                 .frame(maxWidth: .infinity)
-                                .help("Week of \(HistoryText.shortDate(insights.weekStarts[index])): \(HistoryText.minutes(seconds))")
+                                .help(series.bar(index, measure))
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
-                .frame(minHeight: dense ? 92 : 88, maxHeight: 190)
-                .overlay(alignment: .topTrailing) {
-                    Text(HistoryText.compact(most > 1 ? most : 0))
-                        .font(.system(size: 9, weight: .medium)).foregroundColor(Palette.muted)
-                        .offset(y: -14)
-                }
+                .frame(height: dense ? 76 : 88)
                 HStack {
-                    Text(HistoryText.shortDate(insights.weekStarts[0]))
+                    Text(labels[0])
                     Spacer()
-                    Text(HistoryText.shortDate(insights.weekStarts[6]))
+                    Text(labels[1])
                     Spacer()
-                    Text("This week")
+                    Text(labels[2])
                 }
                 .font(.system(size: 9, weight: .medium)).foregroundColor(Palette.muted)
             }
-            .padding(.top, 14)
-            .layoutPriority(1)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Weekly practice, oldest first: " + insights.weekTotals.indices.map {
-                "week of \(HistoryText.shortDate(insights.weekStarts[$0])), \(HistoryText.minutes(insights.weekTotals[$0]))"
-            }.joined(separator: "; "))
+            .accessibilityLabel(series.spoken(measure))
+            .accessibilityIdentifier("trend-\(series.scale.rawValue)")
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
+                ForEach(0..<(stats.count / columns), id: \.self) { row in
+                    GridRow {
+                        ForEach(0..<columns, id: \.self) { column in
+                            let stat = stats[row * columns + column]
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(stat.title.uppercased())
+                                    .font(.system(size: 8.5, weight: .medium)).tracking(1.1).foregroundColor(Palette.muted)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                Text(stat.value)
+                                    .font(.system(size: dense ? 13 : 14, weight: .regular, design: .rounded)).monospacedDigit()
+                                    .foregroundColor(Palette.ivory).lineLimit(1).minimumScaleFactor(0.75)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .help(stat.help)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 2)
+            .accessibilityIdentifier("trend-\(series.scale.rawValue)-summary")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .journeyCard(padding: cardPadding)
     }
 
     // MARK: Rhythm

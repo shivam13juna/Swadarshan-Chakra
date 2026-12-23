@@ -100,8 +100,14 @@ struct PracticeHistoryTests {
         Check.equal([insights.streakValue, insights.streakDetail], ["4 days", "Best: 6 days"])
         Check.equal(insights.last7Cycles, 17)
         Check.equal(insights.averageCycleSeconds, 319)
-        Check.equal([insights.trendTitle, insights.trendDetail],
-                    ["Rising", "2 hr 58 min in the last four weeks, up 87% on the four before."])
+        Check.equal([insights.trendTitle(.time), insights.trendDetail(.time)],
+                    ["Rising", "2 hr 58 min practiced in the last 4 weeks, up 87% from 1 hr 35 min in the 4 weeks before."])
+        Check.equal([insights.recentCycles28, insights.previousCycles28], [34, 19])
+        Check.equal(insights.cycleTrend, .rising)
+        Check.equal([insights.trendTitle(.cycles), insights.trendDetail(.cycles)],
+                    ["Rising", "34 cycles completed in the last 4 weeks, up 79% from 19 in the 4 weeks before."])
+        Check.equal([PracticeInsights.trendEyebrow(.time), PracticeInsights.trendEyebrow(.cycles)],
+                    ["Trend · time practiced", "Trend · cycles completed"])
         Check.equal(insights.rhythmNotes, [
             "You practice most in the early morning, especially on Mondays.",
             "Your afternoons are quiet. A short cycle after lunch could carry the calm through the day.",
@@ -115,8 +121,11 @@ struct PracticeHistoryTests {
         Check.equal([insights.all.seconds, insights.currentStreak, insights.bestStreak], [0, 0, 0])
         Check.isNil(insights.firstDay)
         Check.equal(insights.trend, .resting)
-        Check.equal(insights.trendTitle, "Resting")
+        Check.equal(insights.trendTitle(.time), "Resting")
+        Check.equal(insights.trendDetail(.cycles), "No cycles completed in the last 8 weeks. A single cycle begins again.")
         Check.equal(insights.weekTotals, Array(repeating: 0, count: 12))
+        Check.equal(insights.series.map(\.counted), [0, 0, 0])
+        Check.equal(insights.series(.weeks).summary(.time).map(\.value), ["0 min", "—", "—", "—"])
         Check.equal([insights.todayDetail, insights.streakDetail], ["Not yet today", "Practice on days in a row"])
         Check.equal(insights.last7Cycles, 0)
         Check.isNil(insights.averageCycleSeconds)
@@ -128,22 +137,126 @@ struct PracticeHistoryTests {
     func testTrendsAndStreaks() {
         let steady = PracticeInsights(PracticeHistory([dayRecord(3, 1000), dayRecord(40, 1050)]), today: today, firstWeekday: monday)
         Check.equal(steady.trend, .steady)
-        Check.equal(steady.trendDetail, "17 min in the last four weeks, much as in the four before.")
+        Check.equal(steady.trendDetail(.time), "17 min practiced in the last 4 weeks, about the same as the 18 min in the 4 weeks before.")
+        Check.equal([steady.cycleTrend == .steady ? "steady" : "", steady.trendDetail(.cycles)],
+                    ["steady", "1 cycle completed in the last 4 weeks, about the same as the 1 in the 4 weeks before."])
         let easing = PracticeInsights(PracticeHistory([dayRecord(3, 800), dayRecord(40, 1000)]), today: today, firstWeekday: monday)
         Check.equal(easing.trend, .easing)
-        Check.equal([easing.trendTitle, easing.trendDetail],
-                    ["Easing off", "13 min in the last four weeks, down 20% on the four before."])
+        Check.equal([easing.trendTitle(.time), easing.trendDetail(.time)],
+                    ["Easing off", "13 min practiced in the last 4 weeks, down 20% from 17 min in the 4 weeks before."])
         let beginning = PracticeInsights(PracticeHistory([dayRecord(1, 600), dayRecord(2, 600)]), today: today, firstWeekday: monday)
         Check.equal(beginning.trend, .beginning)
         Check.equal(beginning.currentStreak, 2)
         Check.equal(beginning.streakDetail, "Practice today to keep it")
-        Check.equal(beginning.trendDetail, "20 min in the last four weeks, your first. Keep going, and your trend will show here.")
+        Check.equal(beginning.trendDetail(.time), "20 min practiced in the last 4 weeks, and none in the 4 weeks before. Keep going, and your trend will show here.")
+        Check.equal(beginning.trendDetail(.cycles), "2 cycles completed in the last 4 weeks, and none in the 4 weeks before. Keep going, and your trend will show here.")
         let resting = PracticeInsights(PracticeHistory([dayRecord(80, 600)]), today: today, firstWeekday: monday)
         Check.equal(resting.trend, .resting)
+        Check.equal(resting.trendDetail(.time), "No practice in the last 8 weeks. A single cycle begins again.")
         Check.equal(resting.currentStreak, 0)
         Check.equal(resting.streakDetail, "Best: 1 day")
         let lapsed = PracticeInsights(PracticeHistory([dayRecord(2, 600), dayRecord(3, 600)]), today: today, firstWeekday: monday)
         Check.equal(lapsed.currentStreak, 0)
+    }
+
+    func testTrendCharts() throws {
+        let insights = PracticeInsights(try PracticeHistory.read(fixture()).history, today: today, firstWeekday: monday)
+        Check.equal(insights.series.map(\.scale), [.days, .weeks, .months])
+        let days = insights.series(.days), weeks = insights.series(.weeks), months = insights.series(.months)
+        Check.equal(days.starts, Array(20746...20775))
+        Check.equal(days.seconds, [300, 0, 0, 0, 0, 900, 0, 0, 0, 0, 0, 0, 720, 0, 0, 0, 0, 0, 0, 0, 0, 3600, 0, 900, 0, 0, 1200, 600, 1500, 1230])
+        Check.equal(days.cycles, [1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 12, 0, 2, 0, 0, 4, 2, 5, 4])
+        Check.equal([days.total(.time), days.practiced, days.counted], [insights.last30, 9, 30])
+        Check.equal(weeks.starts, insights.weekStarts)
+        Check.equal(weeks.seconds, insights.weekTotals)
+        Check.equal(weeks.cycles, [0, 0, 4, 0, 6, 12, 0, 4, 2, 0, 18, 11])
+        Check.equal(weeks.practices, [0, 0, 1, 0, 1, 6, 0, 2, 1, 0, 3, 4])
+        Check.equal(months.starts, [20423, 20454, 20485, 20513, 20544, 20574, 20605, 20635, 20666, 20697, 20727, 20758])
+        Check.equal(months.seconds, [0, 0, 0, 0, 0, 0, 0, 0, 0, 3000, 4800, 9750])
+        Check.equal(months.cycles, [0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 16, 31])
+        Check.equal(months.practices, [0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 8, 8])
+        Check.equal([days.title, weeks.title, months.title],
+                    ["Each day · last 30 days", "Each week · last 12 weeks", "Each month · last 12 months"])
+        Check.equal(days.labels, ["20 Oct", "4 Nov", "Today"])
+        Check.equal(weeks.labels, ["31 Aug", "12 Oct", "This week"])
+        Check.equal(months.labels, ["Dec 2025", "Jun 2026", "This month"])
+        Check.equal([days.bar(0, .time), weeks.bar(11, .cycles), months.bar(11, .cycles)],
+                    ["Tuesday, 20 October: 5 min", "Week of 16 Nov: 11 cycles", "November 2026: 31 cycles"])
+        Check.equal(days.summary(.time).map(\.title), ["Total", "Average a day", "Best day", "Days practiced"])
+        Check.equal(days.summary(.time).map(\.value), ["3 hr 3 min", "6 min", "1 hr", "9 of 30"])
+        Check.equal(days.summary(.cycles).map(\.value), ["35 cycles", "1.2 cycles", "12 cycles", "9 of 30"])
+        Check.equal(weeks.summary(.time).map(\.title), ["Total", "Average a week", "Best week", "Weeks practiced"])
+        Check.equal(weeks.summary(.time).map(\.value), ["4 hr 53 min", "24 min", "1 hr 35 min", "7 of 12"])
+        Check.equal(weeks.summary(.cycles).map(\.value), ["57 cycles", "4.8 cycles", "18 cycles", "7 of 12"])
+        Check.equal(months.summary(.time).map(\.title), ["Total", "Average a month", "Best month", "Months practiced"])
+        Check.equal(months.summary(.time).map(\.value), ["4 hr 53 min", "24 min", "2 hr 43 min", "3 of 12"])
+        Check.equal(months.summary(.cycles).map(\.value), ["57 cycles", "4.8 cycles", "31 cycles", "3 of 12"])
+        Check.equal(weeks.countedNote, "the 12 weeks shown")
+        Check.equal(weeks.summary(.cycles).map(\.help), ["Cycles completed in the last 12 weeks", "The total divided by the 12 weeks shown",
+                                                          "The most in one week of the last 12 weeks", "Weeks with a practice, of the 12 weeks shown"])
+        Check.isTrue(weeks.spoken(.time).hasPrefix("Time practiced each week · last 12 weeks, oldest first: Week of 31 Aug: 0 min; Week of 7 Sep: 0 min; Week of 14 Sep: 20 min;"))
+        // A newer practitioner's averages and counts run from their first practice, not from before it.
+        let newer = PracticeInsights(PracticeHistory([dayRecord(9, 600), dayRecord(2, 1500), dayRecord(0, 300)]),
+                                     today: today, firstWeekday: monday)
+        Check.equal(newer.series.map(\.counted), [10, 2, 1])
+        Check.equal(newer.series(.days).summary(.time).map(\.value), ["40 min", "4 min", "25 min", "3 of 10"])
+        Check.equal(newer.series(.days).countedNote, "the 10 days since your first practice")
+        Check.equal(newer.series(.days).summary(.time)[0].help, "Time practiced in the last 30 days")
+        Check.equal(newer.series(.weeks).summary(.cycles).map(\.value), ["3 cycles", "1.5 cycles", "2 cycles", "2 of 2"])
+        Check.equal(newer.series(.months).summary(.cycles).map(\.value), ["3 cycles", "3 cycles", "3 cycles", "1 of 1"])
+        // Whole cycles read whole, a single one too.
+        let single = PracticeInsights(PracticeHistory([dayRecord(0, 300)]), today: today, firstWeekday: monday)
+        Check.equal(single.series(.days).average(.cycles), "1 cycle")
+        Check.equal([HistoryText.shortMonth(today), HistoryText.monthTitle(today)], ["Nov 2026", "November 2026"])
+        // Sunday first, the weeks begin on Sundays; December rolls into a new year.
+        let december = PracticeInsights(PracticeHistory(), today: CivilDate(year: 2026, month: 12, day: 31)!.dayNumber, firstWeekday: 0)
+        Check.equal(december.series(.months).labels, ["Jan 2026", "Jul 2026", "This month"])
+        Check.equal(december.series(.weeks).starts.last, CivilDate(year: 2026, month: 12, day: 27)!.dayNumber)
+    }
+
+    func testEachCyclesStepTimes() throws {
+        let start = time("2026-11-18T06:00:00+05:30")
+        let rows = [[61, 52, 48, 57, 30], [58, 50, 49, 55, 31]]
+        let detailed = PracticeRecord(id: "detailed", start: start, seconds: 491, cycles: 2, planned: 3, timing: .freestyle,
+                                      steps: [119, 102, 97, 112, 61], cycleSteps: rows, device: "mac")!
+        Check.equal(detailed.cycleRows, rows)
+        Check.equal(detailed.json, "{\"id\":\"detailed\",\"start\":\"2026-11-18T06:00:00+05:30\",\"seconds\":491,\"cycles\":2,\"planned\":3,\"timing\":\"freestyle\",\"steps\":[119,102,97,112,61],\"cycleSteps\":[61,52,48,57,30,58,50,49,55,31],\"device\":\"mac\"}")
+        Check.equal(try PracticeHistory.read(PracticeHistory([detailed]).document()).history.records, [detailed])
+        // A single cycle's steps are its row; several cycles kept before 1.8.4 have no rows.
+        let single = PracticeRecord(id: "single", start: start, seconds: 300, cycles: 1, planned: 1, timing: .perStep,
+                                    steps: [60, 60, 60, 60, 60], device: "web")!
+        Check.equal(single.cycleRows, [[60, 60, 60, 60, 60]])
+        Check.isNil(record("older", start.text, 600, cycles: 2).cycleRows)
+        Check.isNil(PracticeRecord.manuallyAdded(id: "manual", start: start, seconds: 600, cycles: 2)!.cycleRows)
+        // A row for each complete cycle, five steps each, never on a manual entry.
+        for bad in [[[61, 52, 48, 57, 30]], [[61, 52, 48, 57], [58, 50, 49, 55]], [[61, 52, 48, 57, 30], [58, 50, 49, 55, -1]]] {
+            Check.isNil(PracticeRecord(id: "bad", start: start, seconds: 491, cycles: 2, planned: 3, timing: .freestyle,
+                                       steps: nil, cycleSteps: bad, device: nil))
+        }
+        Check.isNil(PracticeRecord(id: "none", start: start, seconds: 0, cycles: 0, planned: 1, timing: .freestyle,
+                                   steps: nil, cycleSteps: [], device: nil))
+        Check.isNil(PracticeRecord(id: "manual", start: start, seconds: 600, cycles: 2, planned: 2, timing: .freestyle,
+                                   steps: nil, cycleSteps: [[60, 60, 60, 60, 60], [60, 60, 60, 60, 60]], device: nil, manual: true))
+        // Files: five numbers a cycle; anything else leaves the practice out, as a wrong "steps" does.
+        func read(_ cycleSteps: String) throws -> Int {
+            let text = "{\"format\": \"swadarshan-chakra-history\", \"version\": 1, \"practices\": [{\"id\": \"x\", \"start\": \"2026-11-18T06:00:00+05:30\", \"seconds\": 491, \"cycles\": 2, \"planned\": 3, \"timing\": \"freestyle\", \"cycleSteps\": \(cycleSteps)}]}"
+            return try PracticeHistory.read(Data(text.utf8)).history.records.count
+        }
+        Check.equal(try read("[61,52,48,57,30,58,50,49,55,31]"), 1)
+        Check.equal(try read("null"), 1)
+        for bad in ["[61,52,48,57,30]", "[[61,52,48,57,30],[58,50,49,55,31]]", "[61,52,48,57,30,58,50,49,55,31.5]",
+                    "[61,52,48,57,30,58,50,49,55,true]", "[]", "\"61\""] {
+            Check.equal(try read(bad), 0)
+        }
+        // Account sync carries the rows flat, and reads them back.
+        let synced = SyncedRecord(detailed)
+        Check.equal(synced.cycleSteps, [61, 52, 48, 57, 30, 58, 50, 49, 55, 31])
+        Check.equal(synced.practice, detailed)
+        let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SyncedRecord(single))) as! [String: Any]
+        Check.isNil(plain["cycleSteps"])
+        var broken = synced
+        broken.cycleSteps = [61, 52]
+        Check.isNil(broken.practice)
     }
 
     func testWeeklyCycleAverage() {
@@ -313,6 +426,7 @@ struct PracticeHistoryTests {
         Check.equal([finished.seconds, finished.cycles, finished.planned], [300, 2, 2])
         Check.equal(finished.timing, .perStep)
         Check.equal(finished.steps, [60, 60, 60, 60, 60])
+        Check.equal(finished.cycleSteps, [[30, 30, 30, 30, 30], [30, 30, 30, 30, 30]])
         Check.equal(finished.device, "mac")
         Check.equal(finished.start.text, "2026-11-18T06:00:00+05:30")
         Check.isTrue(finished.completed)

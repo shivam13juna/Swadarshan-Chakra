@@ -126,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if let first = insights.firstDay {
                     print("Since \(HistoryText.date(first)) · \(HistoryText.minutes(insights.all.seconds)) in all · \(insights.all.cycles) cycles")
                 }
-                print("Today \(HistoryText.minutes(insights.todayTotals.seconds)) · last 7 days \(HistoryText.minutes(insights.last7)) · last 30 days \(HistoryText.minutes(insights.last30)) · streak \(insights.streakValue) · \(insights.trendTitle)")
+                print("Today \(HistoryText.minutes(insights.todayTotals.seconds)) · last 7 days \(HistoryText.minutes(insights.last7)) · last 30 days \(HistoryText.minutes(insights.last30)) · streak \(insights.streakValue) · \(insights.trendTitle(.time))")
                 exit(0)
             } catch let error as PracticeHistory.ReadError {
                 fputs(error.message(for: url.lastPathComponent) + "\n", stderr)
@@ -198,8 +198,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let smokeTest = CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--smoke-test-window")
         if smokeTest { UserDefaults.standard.removePersistentDomain(forName: "com.swadarshan.chakra.smoke") }
         // The smoke test keeps its practices in memory, away from the practitioner's own history.
-        model = SessionModel(defaults: smokeTest ? UserDefaults(suiteName: "com.swadarshan.chakra.smoke")! : .standard,
-                             store: smokeTest ? nil : .standard())
+        let defaults = smokeTest ? UserDefaults(suiteName: "com.swadarshan.chakra.smoke")! : UserDefaults.standard
+        SessionPreferences.adoptFreestyleDefault(in: defaults)
+        model = SessionModel(defaults: defaults, store: smokeTest ? nil : .standard())
         if !smokeTest { model.configureAccount() }
         // One meditation window; keep tab-bar items out of the View menu.
         NSWindow.allowsAutomaticWindowTabbing = false
@@ -690,6 +691,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             try? FileManager.default.removeItem(at: folder)
         }
         let probe = SessionModel(defaults: UserDefaults(suiteName: suiteName)!, automaticTicks: false, store: .file(at: file))
+        // These practices are timed; freestyle, the default, has a check of its own below.
+        probe.setTimingMode(.perStep)
         func require(_ condition: Bool, _ name: String) throws {
             guard condition else {
                 throw NSError(domain: "HistoryCheck", code: 1, userInfo: [NSLocalizedDescriptionKey: name])
@@ -714,7 +717,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             probe.history.records.filter { $0.cycles == cycles && $0.planned == planned }.count
         }
         try require(probe.history.isEmpty && !FileManager.default.fileExists(atPath: file.path), "A new history starts empty")
+        let freshSuite = suiteName + ".fresh"
+        defer { UserDefaults.standard.removePersistentDomain(forName: freshSuite) }
+        let fresh = SessionModel(defaults: UserDefaults(suiteName: freshSuite)!, automaticTicks: false, store: .memory())
+        try require(fresh.timingMode == .freestyle && fresh.configuration == (try? SessionConfiguration(freestyleCycles: 1)),
+                    "Setup opens in freestyle by default")
+        // The display stays on from Begin until the practice ends, paused or not, while one is with it.
+        try require(!fresh.keepsDisplayAwake, "The display may sleep on setup")
+        fresh.begin()
+        try require(fresh.keepsDisplayAwake, "The display stays on once a practice begins, from its first card")
+        fresh.nextStage()
+        fresh.pause()
+        try require(fresh.engine.phase == .paused && fresh.keepsDisplayAwake, "The display stays on while paused")
+        fresh.request(.end)
+        try require(fresh.engine.phase == .confirming && fresh.keepsDisplayAwake, "The display stays on while End now asks first")
+        fresh.cancelConfirmation()
+        fresh.setPresent(false)
+        try require(!fresh.keepsDisplayAwake, "Away from the practice, the display may sleep")
+        fresh.setPresent(true)
+        try require(fresh.engine.phase == .paused && fresh.keepsDisplayAwake, "Back with the paused practice, the display stays on again")
+        fresh.request(.end)
+        fresh.confirm()
+        try require(fresh.engine.phase == .ready && !fresh.keepsDisplayAwake, "Once the practice ends, the display may sleep")
         let visibility = SessionModel(defaults: UserDefaults(suiteName: suiteName)!, automaticTicks: false, store: .memory())
+        visibility.setTimingMode(.perStep)
         func pressS(isRepeat: Bool = false, modifiers: NSEvent.ModifierFlags = []) {
             let previous: SessionModel? = model
             model = visibility
@@ -770,6 +796,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         try require(probe.engine.phase == .complete && probe.history.records.count == 1 && first?.cycles == 1
                     && first?.planned == 1 && first?.device == "mac", "A completed cycle is kept")
         try require(onDisk() == probe.history.records, "and written to the history file")
+        try require(first?.cycleSteps?.count == 1 && first?.cycleSteps?.first?.count == 5
+                    && first?.cycleSteps?.first == first?.steps && first?.cycleRows == first?.cycleSteps,
+                    "with each cycle's time in each step, for the history's table")
         try require(probe.insights.todayTotals.practices == 1 && probe.insights.todayTotals.cycles == 1
                     && probe.insights.currentStreak == 1, "The completion screen's journey counts it")
         try require(first.map { [$0.id] } == probe.history.records(on: probe.insights.today).map(\.id)
@@ -953,6 +982,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func verifyLiveTimer() async throws {
         let suiteName = "com.swadarshan.chakra.timer-check"
         let probe = SessionModel(defaults: UserDefaults(suiteName: suiteName)!)
+        probe.setTimingMode(.perStep)
         // The probe's screens, in a window of their own off screen, so the step bar runs live as well.
         let screens = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 1024, height: 640),
                                styleMask: .borderless, backing: .buffered, defer: false)
@@ -1122,6 +1152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                             "Launch opens setup in a window even with session full screen enabled")
                 let windowedFrame = window?.frame
                 model.cyclesText = "1"
+                model.setTimingMode(.perStep)
                 model.minutesText = "1"
                 model.secondsText = "00"
                 model.begin()

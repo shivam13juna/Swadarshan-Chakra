@@ -3,12 +3,12 @@
 // AppMain's keyboard and lifecycle handling.
 import {
   STAGES, stageLabel, PER_STEP, TOTAL, FREESTYLE, SessionConfiguration, SessionEngine, TimeText,
-  loadPreferences, loadTimedPreferences, savePreferences,
+  loadPreferences, loadTimedPreferences, savePreferences, adoptFreestyleDefault,
 } from "./engine.js";
 import {
   CivilDate, PracticeHistory, PracticeInsights, HistoryReadError, HistoryText, practiceTimeAt, todayNumber,
   recordFromEngine, isWorthKeeping, isCompleted, importSummary, readErrorMessage,
-  manuallyAddedRecord, averageSecondsPerStep, practiceTimeText,
+  manuallyAddedRecord, averageSecondsPerStep, practiceTimeText, cycleRows,
 } from "./history.js";
 
 const MAXIMUM_UNOBSERVED_GAP = 2.5;
@@ -21,6 +21,10 @@ const pad2 = (value) => String(value).padStart(2, "0");
 const byId = (id) => document.getElementById(id);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.userAgentData?.platform || navigator.platform || "");
+/// The Android app's activity, when the page runs inside it (android/…/MainActivity.kt). It keeps the
+/// screen on, turns the volume keys into steps, and hides the system bars while a practice is under way.
+const androidApp = window.SwadarshanAndroid ?? null;
+if (androidApp) document.documentElement.classList.add("android-app");
 
 function make(tag, className = "", text = null) {
   const node = document.createElement(tag);
@@ -45,6 +49,7 @@ const storage = {
 // MARK: Model (SessionModel.swift)
 
 const engine = new SessionEngine();
+adoptFreestyleDefault(storage.read, storage.write);
 const saved = loadPreferences(storage.read);
 // With freestyle chosen, the time fields still hold the time last entered.
 const savedTime = saved.isTimed ? saved : loadTimedPreferences(storage.read);
@@ -348,6 +353,11 @@ function showJourney() {
 /// Downloads every practice kept in this browser, to import on another device or in the Mac app.
 function exportHistory() {
   const name = PracticeHistory.backupName(todayNumber());
+  if (androidApp) {
+    androidBackup = { name, count: history.records.length };
+    androidApp.saveBackup(name, history.document(practiceTimeAt(new Date())));
+    return;
+  }
   const url = URL.createObjectURL(new Blob([history.document(practiceTimeAt(new Date()))], { type: "application/json" }));
   const link = make("a");
   link.href = url;
@@ -392,19 +402,31 @@ function pulse() {
 let wakeLock = null;
 let wakeLockPending = false;
 
-/// Keeps the screen on while the practice runs, so a long step isn't cut short by the display sleeping.
+/// From Begin until the practice ends: running, paused, or asking to confirm.
+const practiceUnderWay = () => engine.phase === "running" || engine.phase === "paused" || engine.phase === "confirming";
+
+/// The screen stays on from Begin until the practice ends, paused or not, while the practitioner is with it,
+/// as on the phone and the Mac: a long step never ends with the screen going dark. The browser lets the lock
+/// go while the page is hidden, and it is asked for again on return.
+const wakeLockWanted = () => practiceUnderWay() && engine.isPresent && !document.hidden;
+
 function updateWakeLock() {
-  const wanted = engine.phase === "running" && !document.hidden;
+  const wanted = wakeLockWanted();
   if (wanted && !wakeLock && !wakeLockPending && navigator.wakeLock) {
     wakeLockPending = true;
     navigator.wakeLock.request("screen").then((lock) => {
       wakeLockPending = false;
-      if (engine.phase !== "running") {
+      if (!wakeLockWanted()) {
         lock.release().catch(() => {});
         return;
       }
       wakeLock = lock;
-      lock.addEventListener("release", () => { if (wakeLock === lock) wakeLock = null; });
+      // Let go by the browser while it is still wanted, as some browsers do to save power: ask again.
+      lock.addEventListener("release", () => {
+        if (wakeLock !== lock) return;
+        wakeLock = null;
+        updateWakeLock();
+      });
     }, () => { wakeLockPending = false; });
   } else if (!wanted && wakeLock) {
     const lock = wakeLock;
@@ -422,7 +444,19 @@ function update() {
     timer = null;
   }
   updateWakeLock();
+  updateAndroidPractice();
   render();
+}
+
+let androidPracticing = false;
+
+/// From Begin until the practice ends, the Android app keeps the screen on, takes the volume keys, and
+/// hides the system bars; pauses and confirmations are still the practice.
+function updateAndroidPractice() {
+  const practicing = practiceUnderWay();
+  if (!androidApp || practicing === androidPracticing) return;
+  androidPracticing = practicing;
+  androidApp.setPracticing(practicing);
 }
 
 // MARK: Elements
@@ -528,6 +562,10 @@ const chevrons = STAGES.map(() => {
 /// Each picture is shown at once from the small copy the page already has, then the full copy fades in.
 const stageLayers = STAGES.map((stage) => {
   const layer = make("div", "stage-layer is-instant");
+  // Shown only on a screen held upright, behind the whole picture.
+  const backdrop = make("img", "stage-backdrop");
+  backdrop.src = `art/form-${stage.id}-small.jpg`;
+  backdrop.alt = "";
   const preview = make("img");
   preview.src = `art/form-${stage.id}-small.jpg`;
   preview.alt = "";
@@ -536,7 +574,7 @@ const stageLayers = STAGES.map((stage) => {
   full.decoding = "async";
   full.dataset.src = `art/form-${stage.id}.jpg`;
   full.addEventListener("load", () => full.classList.add("is-loaded"));
-  layer.append(preview, full);
+  layer.append(backdrop, preview, full);
   stageArt.append(layer);
   return { layer, full };
 });
@@ -684,6 +722,31 @@ function render() {
   renderConfirmation();
   renderPracticeUI();
   showView(target);
+  if (target === "overview") fitFirstScreen();
+}
+
+/// Step artwork only: cards and pauses always show their labels and controls.
+const canTogglePracticeUI = () => engine.phase === "running" && !engine.isIntroducing;
+
+/// S, or a tap in the middle of a step on the phone: the step's text and controls go, or come back.
+function togglePracticeUI() {
+  if (!canTogglePracticeUI()) return;
+  model.showsPracticeUI = !model.showsPracticeUI;
+  render();
+}
+
+/// Where the whole page scrolls, as on a phone, the practice section reaches down to the bottom of the
+/// first screen, so the history and the steps below it show only once one scrolls. Elsewhere the section's
+/// own scroll does this (min-height: 100% in app.css).
+function fitFirstScreen() {
+  const overview = views.overview;
+  const section = overview.querySelector(".practice-section");
+  if (getComputedStyle(overview).overflowY !== "auto") {
+    section.style.removeProperty("--first-screen");
+    return;
+  }
+  const offset = section.getBoundingClientRect().top - overview.getBoundingClientRect().top + overview.scrollTop;
+  section.style.setProperty("--first-screen", `${Math.max(0, Math.floor(overview.clientHeight - offset))}px`);
 }
 
 function renderPracticeUI() {
@@ -807,11 +870,11 @@ const previousMonth = byId("previous-month");
 const nextMonth = byId("next-month");
 const dayDetail = byId("day-detail");
 const trendArrow = byId("trend-arrow");
-const trendMost = byId("trend-most");
 const rhythmNotes = byId("rhythm-notes");
 const backupMenu = byId("backup-menu");
 /// A null selection shows recent sessions across all dates, with today's month on the calendar.
-const journeyState = { month: null, selected: null, visible: 5, expanded: null };
+/// `measure`: what the trend counts, "time" or "cycles".
+const journeyState = { month: null, selected: null, visible: 5, expanded: null, measure: "time" };
 
 // MARK: Practice completed elsewhere
 
@@ -949,11 +1012,37 @@ function fitCalendarCells() {
   for (const [cell, compact] of layouts) cell.classList.toggle("is-compact", compact);
 }
 
-const trendChart = byId("trend-chart");
-const trendBars = Array.from({ length: PracticeInsights.weeksShown }, () => {
-  const bar = make("div", "trend-bar");
-  trendChart.append(bar);
-  return bar;
+/// The trend's three charts (JourneyView's trendChart): a title, the bars, the first, middle and current
+/// periods under them, and four numbers.
+const trendCharts = insights.series.map((series) => {
+  const box = make("div", "trend-series");
+  box.dataset.scale = series.scale;
+  const title = make("p", "trend-series-title", series.title);
+  const plot = make("div", "trend-plot");
+  const chart = make("div", "trend-chart");
+  chart.setAttribute("role", "img");
+  const bars = series.starts.map(() => {
+    const bar = make("div", "trend-bar");
+    chart.append(bar);
+    return bar;
+  });
+  const labels = make("div", "trend-labels");
+  labels.setAttribute("aria-hidden", "true");
+  const marks = [make("span"), make("span"), make("span")];
+  labels.append(...marks);
+  plot.append(chart, labels);
+  const stats = make("dl", "trend-stats");
+  const numbers = Array.from({ length: 4 }, () => {
+    const item = make("div");
+    const name = make("dt");
+    const value = make("dd");
+    item.append(name, value);
+    stats.append(item);
+    return { item, name, value };
+  });
+  box.append(title, plot, stats);
+  byId("trend-charts").append(box);
+  return { scale: series.scale, title, chart, bars, marks, numbers };
 });
 
 const heatMap = byId("heat-map");
@@ -1089,24 +1178,21 @@ function renderSessions() {
     heading.append(make("span", "session-date", `${HistoryText.date(record.time.dayNumber)} · ${HistoryText.time(record.time.hour, record.time.minute)}`),
       make("span", "session-meta", `${cycles} · ${mode}`));
     summary.append(heading, make("span", "session-time", HistoryText.minutes(record.seconds)));
-    summary.setAttribute("aria-label", `${HistoryText.date(record.time.dayNumber)}, ${practiceLine(record)}. ${record.manual ? "Show average time per step." : "Show time by form."}`);
+    summary.setAttribute("aria-label", `${HistoryText.date(record.time.dayNumber)}, ${practiceLine(record)}. ${record.manual ? "Show average time per step." : "Show the time in each step, cycle by cycle."}`);
     const detail = make("div", "session-detail");
     detail.append(make("p", "", isCompleted(record) ? "Completed" : "Ended early"));
-    if (record.steps) {
-      detail.append(make("p", "eyebrow", "Time by form · all cycles"));
-      STAGES.forEach((stage, index) => {
-        const step = make("div", "session-step");
-        const name = make("span", "session-step-name", stage.title);
-        name.lang = "hi";
-        step.append(make("span", "session-step-number", pad2(stage.id)), name,
-          make("span", "session-step-time", TimeText.elapsed(record.steps[index])));
-        detail.append(step);
-      });
+    const rows = cycleRows(record);
+    if (rows) {
+      detail.append(make("p", "eyebrow", "Step by step"), stepTable(rows));
+    } else if (record.steps) {
+      // Kept before each cycle's times were: only all its cycles together.
+      detail.append(make("p", "eyebrow", "Step by step"), stepTable([], record.steps, record.cycles),
+        make("p", "", "Each cycle’s own times weren’t kept for this practice, only all its cycles together."));
     } else if (record.manual) {
       const average = make("div", "session-average");
       average.append(make("span", "", "Average per step"), make("strong", "", stepAverageText(averageSecondsPerStep(record))));
       detail.append(average, make("p", "", `${TimeText.elapsed(record.seconds)} ÷ (${record.cycles} × 5 steps). Individual form times weren’t recorded.`));
-    } else detail.append(make("p", "", "Time by form wasn’t saved for this practice."));
+    } else detail.append(make("p", "", "Step times weren’t saved for this practice."));
     if (record.device) detail.append(make("p", "", `Practiced on ${record.device === "mac" ? "Mac" : record.device === "web" ? "Web" : record.device}`));
     row.append(summary, detail);
     row.addEventListener("toggle", () => {
@@ -1150,33 +1236,37 @@ function stepMonth(months) {
   renderJourney();
 }
 
+/// What the trend counts, how the last four weeks went, and each chart's bars and numbers: this period's
+/// bar dimmer, as it isn't over.
 function renderTrend() {
-  setText(byId("trend-title"), insights.trendTitle);
-  setText(byId("trend-detail"), insights.trendDetail);
-  trendArrow.setAttribute("d", TREND_ARROWS[insights.trend]);
-  sizeTrendBars();
-  trendBars.forEach((bar, index) => {
-    const seconds = insights.weekTotals[index];
-    bar.classList.toggle("is-empty", seconds === 0);
-    bar.classList.toggle("is-current", index === trendBars.length - 1);
-    bar.title = `Week of ${HistoryText.shortDate(insights.weekStarts[index])}: ${HistoryText.minutes(seconds)}`;
-  });
-  const most = Math.max(1, ...insights.weekTotals);
-  setText(trendMost, HistoryText.compact(most > 1 ? most : 0));
-  setText(byId("trend-first"), HistoryText.shortDate(insights.weekStarts[0]));
-  setText(byId("trend-middle"), HistoryText.shortDate(insights.weekStarts[6]));
-  trendChart.setAttribute("aria-label", `Weekly practice, oldest first: ${insights.weekTotals.map((seconds, index) =>
-    `week of ${HistoryText.shortDate(insights.weekStarts[index])}, ${HistoryText.minutes(seconds)}`).join("; ")}`);
-}
-
-/// The bars, in the chart's height: it grows when the card beside it is taller.
-function sizeTrendBars() {
-  const most = Math.max(1, ...insights.weekTotals);
-  const tall = trendChart.clientHeight || 88;
-  trendBars.forEach((bar, index) => {
-    const seconds = insights.weekTotals[index];
-    bar.style.height = `${seconds === 0 ? 2 : Math.max(4, (tall * seconds) / most)}px`;
-  });
+  const measure = journeyState.measure;
+  setText(byId("trend-eyebrow"), PracticeInsights.trendEyebrow(measure));
+  for (const button of document.querySelectorAll('[data-action="trend-measure"]')) {
+    button.setAttribute("aria-pressed", String(button.dataset.measure === measure));
+  }
+  setText(byId("trend-title"), insights.trendTitle(measure));
+  setText(byId("trend-detail"), insights.trendDetail(measure));
+  trendArrow.setAttribute("d", TREND_ARROWS[insights.trendFor(measure)]);
+  for (const { scale, title, chart, bars, marks, numbers } of trendCharts) {
+    const series = insights.seriesFor(scale);
+    const values = series.values(measure);
+    const most = Math.max(1, ...values);
+    setText(title, series.title);
+    bars.forEach((bar, index) => {
+      const value = values[index];
+      bar.classList.toggle("is-empty", value === 0);
+      bar.classList.toggle("is-current", index === bars.length - 1);
+      bar.style.height = value === 0 ? "2px" : `max(4px, ${(100 * value) / most}%)`;
+      bar.title = series.bar(index, measure);
+    });
+    series.labels.forEach((label, index) => setText(marks[index], label));
+    chart.setAttribute("aria-label", series.spoken(measure));
+    series.summary(measure).forEach((stat, index) => {
+      setText(numbers[index].name, stat.title);
+      setText(numbers[index].value, stat.value);
+      numbers[index].item.title = stat.help;
+    });
+  }
 }
 
 function renderRhythm() {
@@ -1213,6 +1303,22 @@ function tableRow(name, values) {
 function timeRow(name, seconds, stepCount) {
   const total = seconds.reduce((sum, value) => sum + value, 0);
   return tableRow(name, [...seconds.map(clock), clock(total / stepCount), clock(total)]);
+}
+
+/// A practice step by step, in the history (JourneyView's StepTable): the completion screen's table, a row
+/// for each cycle, then all together; or, for a practice kept before each cycle's times were, that row alone.
+function stepTable(rows, together = null, cycleCount = rows.length) {
+  const wrap = make("div", "time-table-wrap");
+  const table = make("table", "time-table cycle-table");
+  table.setAttribute("aria-label", "Step by step");
+  const body = make("tbody");
+  body.append(...rows.map((seconds, index) => timeRow(pad2(index + 1), seconds, STAGES.length)));
+  const foot = make("tfoot");
+  const sums = together ?? STAGES.map((_, step) => rows.reduce((sum, seconds) => sum + seconds[step], 0));
+  if (together || rows.length > 1) foot.append(timeRow("All", sums, STAGES.length * Math.max(1, cycleCount)));
+  table.append(byId("step-summary").querySelector("thead").cloneNode(true), body, foot);
+  wrap.append(table);
+  return wrap;
 }
 
 /// For each cycle, the time practiced in each of its steps, its total, and its average per step; then
@@ -1339,9 +1445,11 @@ function renderSetup() {
     setText(summary[index].value, value || "—");
   });
   beginButton.disabled = chosen == null;
-  let note = "This time is shared equally by every step. Space moves to the next step early.";
-  if (perStep) note = "Each step gets this full time. Space moves to the next step early.";
-  if (freestyle) note = "No timer: stay with each step as long as you like. Space moves to the next step.";
+  // On the phone, the volume key and a swipe do what Space does.
+  const onward = androidApp ? "Volume up or a swipe to the left" : "Space";
+  let note = `This time is shared equally by every step. ${onward} moves to the next step early.`;
+  if (perStep) note = `Each step gets this full time. ${onward} moves to the next step early.`;
+  if (freestyle) note = `No timer: stay with each step as long as you like. ${onward} moves to the next step.`;
   setText(setupNote, note);
 }
 
@@ -1510,7 +1618,7 @@ function announceStage() {
 
 // MARK: Full screen
 
-const fullScreenSupported = Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+const fullScreenSupported = !androidApp && Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 const isFullScreen = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
 let leavingFullScreenOnPurpose = false;
 let lastEscapeKey = -Infinity;
@@ -1611,8 +1719,8 @@ document.addEventListener("click", (event) => {
   if (!button || button.disabled) return;
   switch (button.dataset.action) {
     case "pause": pause(); break;
-    case "next": if (!bringsPageBack()) nextStage(); break;
-    case "previous": if (!bringsPageBack()) previousStage(); break;
+    case "next": if (!bringsPageBack() && !touchedOnPhone(event)) nextStage(); break;
+    case "previous": if (!bringsPageBack() && !touchedOnPhone(event)) previousStage(); break;
     case "resume": resume(); break;
     case "restart": request("restart"); break;
     case "end": request("end"); break;
@@ -1642,6 +1750,10 @@ document.addEventListener("click", (event) => {
       journeyState.expanded = null;
       renderJourney();
       byId("sessions-title").focus({ preventScroll: true });
+      break;
+    case "trend-measure":
+      journeyState.measure = button.dataset.measure;
+      renderTrend();
       break;
     case "more-practices":
       journeyState.visible += 5;
@@ -1752,10 +1864,9 @@ document.addEventListener("keydown", (event) => {
 
   if (modified || event.repeat || isTextField(target)) return;
   const key = event.key.toLowerCase();
-  if ((key === "s" || (event.code === "KeyS" && !/^[\x20-\x7e]+$/.test(event.key))) && engine.phase === "running" && !engine.isIntroducing) {
+  if ((key === "s" || (event.code === "KeyS" && !/^[\x20-\x7e]+$/.test(event.key))) && canTogglePracticeUI()) {
     event.preventDefault();
-    model.showsPracticeUI = !model.showsPracticeUI;
-    render();
+    togglePracticeUI();
   } else if (key === "f" && fullScreenSupported) {
     event.preventDefault();
     if (isFullScreen()) exitFullScreen(); else enterFullScreen();
@@ -1782,6 +1893,9 @@ let absenceCheck = null;
 const inFront = () => !document.hidden && document.hasFocus();
 
 window.addEventListener("blur", () => {
+  // On Android the app's own lifecycle says when the practitioner leaves (androidPresence): the notification
+  // shade, or the system's notice the first time the bars hide, take focus without leaving the practice.
+  if (androidApp) return;
   window.clearTimeout(absenceCheck);
   // Switching to another window or app pauses; a passing focus change does not.
   absenceCheck = window.setTimeout(() => {
@@ -1818,18 +1932,122 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 
+// MARK: Android (MainActivity.kt)
+
+/// A backup on its way to the place the practitioner picks: its name and how many practices it holds.
+let androidBackup = null;
+/// When a finger last lifted from a practice screen.
+let lastTouchAt = -Infinity;
+
+/// A tap on the phone is a gesture, handled as the finger lifts; the click that follows it on a half is
+/// not a step. A click from TalkBack, with no touch, still is.
+const touchedOnPhone = (event) => Boolean(androidApp)
+  && (event.pointerType === "touch" || event.pointerType === "pen" || now() - lastTouchAt < 0.8);
+
+if (androidApp) {
+  /// How far a finger travels across the screen, mostly sideways, for a swipe; less is a tap or nothing.
+  const SWIPE = 56;
+  const TAP = 12;
+  let touch = null;
+
+  // A swipe to the left moves on, as Space does, and from a pause resumes and moves on; a swipe to the right
+  // goes back a step, as ⌘Z does. A tap in the middle of a step shows or hides its text and controls, as S
+  // does; the sides take no taps, so holding the phone by its edges never changes anything.
+  for (const view of [views.card, views.dial, views.stage]) {
+    view.addEventListener("pointerdown", (event) => {
+      const control = event.target.closest("button:not(.step-zone), a, input, select, summary, [data-cycle-end]");
+      if (event.pointerType === "mouse" || !event.isPrimary || control || touch) {
+        touch = null;
+        return;
+      }
+      touch = { id: event.pointerId, x: event.clientX, y: event.clientY, at: now(), transition: engine.transitionCount };
+    });
+    view.addEventListener("pointercancel", () => { touch = null; });
+    view.addEventListener("pointerup", (event) => {
+      const start = touch;
+      touch = null;
+      if (!start || event.pointerId !== start.id) return;
+      lastTouchAt = now();
+      // A gesture begun on the screen before isn't meant for this one.
+      if (engine.transitionCount !== start.transition) return;
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      if (Math.abs(dx) >= SWIPE && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+        if (dx < 0 && (engine.phase === "running" || engine.phase === "paused")) nextStage();
+        else if (dx > 0 && engine.phase === "running") previousStage();
+        return;
+      }
+      const middle = Math.abs(event.clientX - window.innerWidth / 2) <= window.innerWidth * 0.3;
+      if (Math.hypot(dx, dy) < TAP && now() - start.at < 0.6 && middle) togglePracticeUI();
+    });
+  }
+
+  /// Volume up and down, while a practice is under way: the next step and the one before, as Space and ⌘Z.
+  window.androidStep = (step, isRepeat) => {
+    if (manualDialog.open || byId("account-dialog").open) return;
+    if (step === "next" && (engine.phase === "running" || engine.phase === "paused")) nextStage(now(), isRepeat);
+    else if (step === "previous" && engine.phase === "running") previousStage(now(), isRepeat);
+  };
+
+  /// Back pauses a practice and resumes it, as Esc does, and closes whatever is open. With nothing to
+  /// close it isn't handled here, and the app goes into the background.
+  window.androidBack = () => {
+    const accountDialog = byId("account-dialog");
+    if (manualDialog.open) manualDialog.close();
+    else if (accountDialog.open) accountDialog.close();
+    else if (backupMenu.open) backupMenu.open = false;
+    else if (engine.phase === "running" || engine.phase === "paused" || engine.phase === "confirming") escape();
+    else return false;
+    return true;
+  };
+
+  /// Leaving the app or locking the phone pauses the practice and keeps its completed cycles, as leaving the
+  /// page does; coming back leaves it paused until it is resumed.
+  window.androidPresence = (present) => {
+    if (!present) {
+      setPresent(false);
+      savePractice({ force: true });
+    } else if (inFront()) {
+      setPresent(true);
+    }
+  };
+
+  /// The system bars and any camera cutout, which the page keeps its text and buttons clear of.
+  window.androidInsets = (insets) => {
+    for (const side of ["top", "right", "bottom", "left"]) {
+      document.documentElement.style.setProperty(`--inset-${side}`, `${Number(insets?.[side]) || 0}px`);
+    }
+  };
+  window.androidInsets(JSON.parse(androidApp.insets()));
+
+  window.androidBackupSaved = (result) => {
+    const backup = androidBackup;
+    androidBackup = null;
+    if (!backup || result?.status === "cancelled") return;
+    model.backupMessage = result?.status === "saved"
+      ? `Saved ${HistoryText.count(backup.count, "practice")} as “${result.name || backup.name}”.`
+      : "The backup could not be saved there. Choose another place and try again.";
+    render();
+  };
+
+  byId("previous-key").textContent = "Vol −";
+  byId("next-key").textContent = "Vol +";
+  for (const key of document.querySelectorAll(".escape-key")) key.textContent = "Back";
+}
+
 // MARK: Start
 
 if (!fullScreenSupported) document.documentElement.classList.add("no-fullscreen");
 fullScreenCheckbox.checked = model.opensInFullScreen;
 countdownBarCheckbox.checked = model.showsCountdownBar;
 engine.setPresent(inFront(), now());
-byId("confirm-hint").textContent = `Esc to keep practicing · ${isMac ? "⌘Return" : "Ctrl+Enter"} to confirm`;
-byId("previous-key").textContent = isMac ? "⌘Z" : "Ctrl+Z";
+byId("confirm-hint").textContent = androidApp ? "Back to keep practicing"
+  : `Esc to keep practicing · ${isMac ? "⌘Return" : "Ctrl+Enter"} to confirm`;
+if (!androidApp) byId("previous-key").textContent = isMac ? "⌘Z" : "Ctrl+Z";
 syncInputs();
 render();
 new ResizeObserver(() => layoutOrbit()).observe(orbit);
-new ResizeObserver(() => sizeTrendBars()).observe(trendChart);
+new ResizeObserver(fitFirstScreen).observe(views.overview);
 new ResizeObserver(fitCalendarCells).observe(byId("calendar-days"));
 document.fonts.ready.then(fitCalendarCells);
 

@@ -482,10 +482,19 @@ export class SessionEngine {
   }
 }
 
-/// The practice last begun: freestyle, or timed as last entered. `read(key)` returns a string or null.
+/// The practice last begun: freestyle, or timed as last entered. Freestyle until a timed practice is begun.
+/// `read(key)` returns a string or null.
 export function loadPreferences(read) {
   const timed = loadTimedPreferences(read);
-  return read("freestyle") === "true" ? SessionConfiguration.freestyle(timed.cycles) : timed;
+  return read("freestyle") !== "false" ? SessionConfiguration.freestyle(timed.cycles) : timed;
+}
+
+/// Freestyle became the default in 1.8.4. Settings saved before then return to it once, keeping their
+/// cycles and the time last entered; a timer chosen afterwards is remembered as before.
+export function adoptFreestyleDefault(read, write) {
+  if (read("freestyleIsDefault") != null) return;
+  write("freestyle", "true");
+  write("freestyleIsDefault", "true");
 }
 
 /// The time last entered, per step or in total. Freestyle keeps it for when a timer is chosen again.

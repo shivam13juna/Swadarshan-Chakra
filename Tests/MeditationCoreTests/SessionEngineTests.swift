@@ -491,7 +491,9 @@ final class SessionEngineTests {
         defaults.set(2, forKey: "cycles")
         for (oldMinutes, expectedSeconds) in [(1, 12), (5, 60), (7, 84), (10, 120), (120, 1440)] {
             defaults.set(oldMinutes, forKey: "minutesPerCycle")
-            let loaded = SessionPreferences.load(from: defaults)
+            // Setup opens in freestyle with the same cycles; the time fields keep the old pace.
+            Check.equal(SessionPreferences.load(from: defaults), try! SessionConfiguration(freestyleCycles: 2))
+            let loaded = SessionPreferences.loadTimed(from: defaults)
             Check.equal(loaded.enteredSeconds, expectedSeconds)
             Check.equal(loaded.timing, .perStep)
             Check.equal(loaded.cycles, 2)
@@ -1144,10 +1146,35 @@ final class SessionEngineTests {
         let suite = "com.swadarshan.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        Check.equal(SessionPreferences.load(from: defaults), .standard)
+        let freestyle = try! SessionConfiguration(freestyleCycles: 1)
+        Check.equal(SessionPreferences.load(from: defaults), freestyle)
+        Check.equal(SessionPreferences.loadTimed(from: defaults), .standard)
         defaults.set(-8, forKey: "cycles")
         defaults.set(0, forKey: "stepDurationSeconds")
         defaults.set(500, forKey: "minutesPerCycle")
-        Check.equal(SessionPreferences.load(from: defaults), .standard)
+        Check.equal(SessionPreferences.load(from: defaults), freestyle)
+        Check.equal(SessionPreferences.loadTimed(from: defaults), .standard)
+    }
+
+    func testFreestyleIsTheDefaultOnce() {
+        let suite = "com.swadarshan.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // Settings saved before 1.8.4: a timed practice was last begun.
+        SessionPreferences.save(configuration(3, 1, 30), to: defaults)
+        Check.equal(SessionPreferences.load(from: defaults), configuration(3, 1, 30))
+        SessionPreferences.adoptFreestyleDefault(in: defaults)
+        Check.equal(SessionPreferences.load(from: defaults), try! SessionConfiguration(freestyleCycles: 3))
+        Check.equal(SessionPreferences.loadTimed(from: defaults), configuration(3, 1, 30))
+        // Only once: a timer begun afterwards is remembered.
+        SessionPreferences.save(total(4, 20), to: defaults)
+        SessionPreferences.adoptFreestyleDefault(in: defaults)
+        Check.equal(SessionPreferences.load(from: defaults), total(4, 20))
+        // A new install has nothing to return: it opens in freestyle and stays there.
+        let fresh = "com.swadarshan.tests.\(UUID().uuidString)"
+        let empty = UserDefaults(suiteName: fresh)!
+        defer { empty.removePersistentDomain(forName: fresh) }
+        SessionPreferences.adoptFreestyleDefault(in: empty)
+        Check.equal(SessionPreferences.load(from: empty), try! SessionConfiguration(freestyleCycles: 1))
     }
 }

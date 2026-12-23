@@ -16,15 +16,34 @@ struct FullScreenStageView: View {
             let size = geometry.size
             let compact = size.width < 1100 || size.height < 720
             let padding: CGFloat = compact ? 24 : 38
+            // A window held upright, as a phone is, shows the picture whole on a soft, dim copy of itself:
+            // filling it would crop away the figures at either side (app.css, max-aspect-ratio: 4/5).
+            let upright = size.width <= size.height * 0.8
             ZStack {
-                Image(nsImage: artwork.image(for: engine.currentStage))
-                    .resizable().interpolation(.high)
-                    .scaledToFill()
-                    .frame(width: size.width, height: size.height, alignment: .center)
-                    .clipped()
+                ZStack {
+                    if upright {
+                        Image(nsImage: artwork.image(for: engine.currentStage))
+                            .resizable().interpolation(.medium)
+                            .scaledToFill()
+                            .frame(width: size.width, height: size.height)
+                            .scaleEffect(1.25)
+                            .saturation(1.15)
+                            .blur(radius: 36)
+                            .overlay(Color.black.opacity(0.55))
+                            .clipped()
+                            .accessibilityHidden(true)
+                    }
+                    Image(nsImage: artwork.image(for: engine.currentStage))
+                        .resizable().interpolation(.high)
+                        .aspectRatio(contentMode: upright ? .fit : .fill)
+                        .frame(width: size.width, height: size.height, alignment: .center)
+                        .clipped()
+                }
                     .id(engine.currentStage.id)
                     .transition(.opacity)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: engine.currentStage.id)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isImage)
                     .accessibilityLabel(engine.currentStage.label)
                     .accessibilityIdentifier("active-artwork")
 

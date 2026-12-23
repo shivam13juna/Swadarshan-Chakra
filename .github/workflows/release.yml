@@ -1,9 +1,12 @@
 name: Release
 
-# Every push to main that changes the app builds it and publishes it to GitHub Releases as
-# v<version>, using CFBundleShortVersionString from packaging/Info.plist:
+# Every push to main that changes the app builds it, for the Mac and for Android, and publishes both to
+# GitHub Releases as v<version>, using CFBundleShortVersionString from packaging/Info.plist:
 #   - a new version gets a new release;
-#   - an existing version's release gets the new build, and its tag moves to this commit.
+#   - an existing version's release gets the new builds, and its tag moves to this commit.
+# The Android app is the website in a shell, so a change to either rebuilds it. It's signed with the
+# release key from two repository secrets (ANDROID_KEYSTORE_BASE64, ANDROID_SIGNING_PROPERTIES), so
+# phones can update the installed app; without them the APK is skipped with a warning.
 # For each upgrade, increment only the patch in packaging/Info.plist (1.8.1, 1.8.2, ...)
 # and increase CFBundleVersion by one, unless the owner requests a different version.
 on:
@@ -16,6 +19,10 @@ on:
       - "packaging/**"
       - "scripts/**"
       - "5_pictures/**"
+      - "web/**"
+      - "android/**"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
@@ -77,12 +84,101 @@ jobs:
             echo "Updated $TAG with the build of ${GITHUB_SHA::7}." >> "$GITHUB_STEP_SUMMARY"
           else
             notes="$(cat <<'NOTES'
-          Swadarshan Chakra for Apple Silicon Macs running macOS 13 or newer. You can also practice in your browser at https://swadarshan-chakra.web.app.
+          Swadarshan Chakra for Apple Silicon Macs running macOS 13 or newer, and for Android phones running Android 8 or newer. You can also practice in your browser at https://swadarshan-chakra.web.app.
 
-          **Install:** download the zip, open it, and move **Swadarshan Chakra.app** to Applications. This build is signed locally (ad hoc) rather than notarized by Apple, so the first time you open it macOS asks for confirmation: open **System Settings → Privacy & Security** and choose **Open Anyway**.
+          **Install on a Mac:** download the zip, open it, and move **Swadarshan Chakra.app** to Applications. This build is signed locally (ad hoc) rather than notarized by Apple, so the first time you open it macOS asks for confirmation: open **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+          **Install on Android:** download the .apk on the phone and open it. Android asks once to allow installs from your browser. A newer APK installs over the old one and keeps your history.
           NOTES
             )"
             gh release create "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" --target "$GITHUB_SHA" \
               --title "Swadarshan Chakra $VERSION" --notes "$notes" --generate-notes
             echo "Published $TAG from ${GITHUB_SHA::7}." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  android:
+    name: Build and publish the Android app
+    # After the Mac app, so the release exists; on its own if that build failed.
+    needs: release
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v5
+
+      - name: Read the app version
+        run: |
+          version="$(sed -n 's|.*<key>CFBundleShortVersionString</key><string>\(.*\)</string>.*|\1|p' packaging/Info.plist)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+
+      - name: Restore the release key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_SIGNING_PROPERTIES: ${{ secrets.ANDROID_SIGNING_PROPERTIES }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_SIGNING_PROPERTIES" ]; then
+            echo "::warning::Add the ANDROID_KEYSTORE_BASE64 and ANDROID_SIGNING_PROPERTIES secrets to publish the Android app."
+            echo "SIGNED=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          mkdir -p config
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > config/android-release.jks
+          printf '%s\n' "$ANDROID_SIGNING_PROPERTIES" > config/android-signing.properties
+          echo "SIGNED=true" >> "$GITHUB_ENV"
+
+      - name: Set up Node
+        if: env.SIGNED == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Set up Java
+        if: env.SIGNED == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Install the Android platform
+        if: env.SIGNED == 'true'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" > /dev/null
+
+      - name: Run the web checks and build the signed app
+        if: env.SIGNED == 'true'
+        run: |
+          npm ci
+          node Tests/web/engine-checks.mjs
+          node Tests/web/history-checks.mjs
+          ./scripts/build-android.sh release
+          apk="Swadarshan-Chakra-$VERSION.apk"
+          mv "dist/$apk" "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+          echo "APK=$apk" >> "$GITHUB_ENV"
+
+      - name: Check the signature
+        if: env.SIGNED == 'true'
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$apksigner" verify --print-certs "$APK" | grep -i "SHA-1 digest"
+
+      - name: Publish to GitHub Releases
+        if: env.SIGNED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" "$APK.sha256" --clobber
+            git tag -f "$TAG" "$GITHUB_SHA"
+            git push -f origin "refs/tags/$TAG"
+            echo "Added the Android app to $TAG." >> "$GITHUB_STEP_SUMMARY"
+          else
+            # The Mac build failed before publishing: the release begins with the Android app.
+            gh release create "$TAG" "$APK" "$APK.sha256" --target "$GITHUB_SHA" \
+              --title "Swadarshan Chakra $VERSION" --generate-notes \
+              --notes "Swadarshan Chakra for Android phones running Android 8 or newer: download the .apk on the phone and open it."
+            echo "Published $TAG with the Android app from ${GITHUB_SHA::7}." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          rm -f config/android-release.jks config/android-signing.properties

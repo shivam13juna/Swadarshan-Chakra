@@ -14,3 +14,5 @@ config/google-desktop-client.json
 client_secret_*.json
 firestore-debug.log
 ui-debug.log
+config/android-release.jks
+config/android-signing.properties

@@ -247,7 +247,7 @@
                   <th scope="col" title="Step 4: परम पवित्र ब्राह्मण — संगम युग में">04</th>
                   <th scope="col" title="Step 5: फरिश्ता स्वरूप">05</th>
                   <th scope="col" title="This cycle's average time per step">Average <br class="title-break">per step</th>
-                  <th scope="col" title="The time practiced in this cycle, in all">Total <br class="title-break">this cycle</th>
+                  <th scope="col" title="The time practiced in this cycle, in all">Total<span class="title-long"> <br class="title-break">this cycle</span></th>
                 </tr>
               </thead>
               <tbody id="time-rows"></tbody>
@@ -330,17 +330,22 @@
 
             <div class="patterns-head"><p class="eyebrow">Your practice patterns</p><p id="history-streak"></p></div>
             <div class="patterns">
-              <section class="journey-card trend-card" aria-labelledby="trend-title">
-                <p class="eyebrow">Trend · last 12 weeks</p>
+              <!-- What it counts and how the last four weeks went, then each of the last 30 days, 12 weeks and
+                   12 months, each with its total, average, best and periods practiced (app.js fills them in). -->
+              <section id="trend" class="journey-card trend-card" aria-labelledby="trend-title">
+                <div class="trend-head">
+                  <p id="trend-eyebrow" class="eyebrow">Trend · time practiced</p>
+                  <div class="measure-switch" role="group" aria-label="Count">
+                    <button type="button" data-action="trend-measure" data-measure="time" aria-pressed="true" title="Count the time practiced">Time</button>
+                    <button type="button" data-action="trend-measure" data-measure="cycles" aria-pressed="false" title="Count the cycles completed">Cycles</button>
+                  </div>
+                </div>
                 <h3 class="trend-headline">
                   <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.2"/><path id="trend-arrow" d=""/></svg>
                   <span id="trend-title"></span>
                 </h3>
                 <p id="trend-detail" class="card-note"></p>
-                <div class="trend-plot">
-                  <div id="trend-chart" class="trend-chart" role="img"><span id="trend-most" class="trend-most" aria-hidden="true"></span></div>
-                  <div class="trend-labels" aria-hidden="true"><span id="trend-first"></span><span id="trend-middle"></span><span>This week</span></div>
-                </div>
+                <div id="trend-charts" class="trend-charts"></div>
               </section>
 
               <section class="journey-card rhythm-card" aria-labelledby="rhythm-title">
@@ -352,7 +357,7 @@
               </section>
             </div>
           </div>
-          <p class="history-footer">Guest history stays in this browser · Optional account sync · No tracking</p>
+          <p class="history-footer"><span class="web-only">Guest history stays in this browser · Optional account sync · No tracking</span><span class="android-only">History stays on this phone · No tracking</span></p>
         </section>
       </div>
     </section>
@@ -442,9 +447,10 @@
               </div>
               <p class="hints">
                 <span class="shortcut light"><kbd id="previous-key">⌘Z</kbd><span>Previous step</span></span>
-                <span class="shortcut light"><kbd>Esc</kbd><span>Pause</span></span>
-                <span class="shortcut light"><kbd>Space</kbd><span>Next step</span></span>
+                <span class="shortcut light"><kbd class="escape-key">Esc</kbd><span>Pause</span></span>
+                <span class="shortcut light"><kbd id="next-key">Space</kbd><span>Next step</span></span>
                 <span class="touch-hint">Tap the right half for the next step, the left half to go back</span>
+                <span class="android-hint">Swipe left for the next step, right to go back · Tap the middle to hide the text</span>
               </p>
             </div>
             <div id="paused-controls" class="controls-group" hidden>
@@ -456,9 +462,10 @@
                 <button type="button" class="artwork-button" data-action="end" title="End now and discard the unfinished cycle (E)">End now</button>
               </div>
               <p class="hints">
-                <span class="shortcut light"><kbd>Esc</kbd><span>Resume</span></span>
-                <span class="shortcut light"><kbd>R</kbd><span>Restart</span></span>
-                <span class="shortcut light"><kbd>E</kbd><span>End now</span></span>
+                <span class="shortcut light"><kbd class="escape-key">Esc</kbd><span>Resume</span></span>
+                <span class="shortcut light keyboard-only"><kbd>R</kbd><span>Restart</span></span>
+                <span class="shortcut light keyboard-only"><kbd>E</kbd><span>End now</span></span>
+                <span class="shortcut light android-only"><kbd>Vol +</kbd><span>Next step</span></span>
               </p>
               <p id="pause-reason" class="pause-reason"></p>
             </div>

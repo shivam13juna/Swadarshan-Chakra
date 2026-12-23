@@ -133,22 +133,31 @@ public struct PracticeRecord: Equatable, Sendable {
     public let timing: TimingMode
     /// The time given to each of the five steps, all cycles together, when known.
     public let steps: [Int]?
+    /// Each complete cycle's time in each of the five steps, first cycle first, when known: the history's
+    /// table of cycles by steps. Practices kept before 1.8.4 have only `steps`. Written flat, five numbers
+    /// a cycle, because Firestore keeps no lists within lists.
+    public let cycleSteps: [[Int]]?
     /// Where it was practiced: "mac" or "web".
     public let device: String?
     /// A practice entered by the practitioner, rather than recorded by the app's timer.
     public let manual: Bool
 
     public init?(id: String, start: PracticeTime, seconds: Int, cycles: Int, planned: Int, timing: TimingMode,
-                 steps: [Int]?, device: String?, manual: Bool = false) {
+                 steps: [Int]?, cycleSteps: [[Int]]? = nil, device: String?, manual: Bool = false) {
         guard (1...100).contains(id.count), (0...Self.maximumSeconds).contains(seconds),
               SessionConfiguration.cycleRange.contains(planned), (0...planned).contains(cycles) else { return nil }
         if let steps {
             guard steps.count == Stage.all.count,
                   steps.allSatisfy({ (0...Self.maximumSeconds).contains($0) }) else { return nil }
         }
+        if let cycleSteps {
+            guard cycles >= 1, cycleSteps.count == cycles, cycleSteps.allSatisfy({ cycle in
+                cycle.count == Stage.all.count && cycle.allSatisfy { (0...Self.maximumSeconds).contains($0) }
+            }) else { return nil }
+        }
         if let device { guard (1...40).contains(device.count) else { return nil } }
         if manual {
-            guard cycles == planned, (1...86_400).contains(seconds), steps == nil else { return nil }
+            guard cycles == planned, (1...86_400).contains(seconds), steps == nil, cycleSteps == nil else { return nil }
         }
         self.id = id
         self.start = start
@@ -157,6 +166,7 @@ public struct PracticeRecord: Equatable, Sendable {
         self.planned = planned
         self.timing = timing
         self.steps = steps
+        self.cycleSteps = cycleSteps
         self.device = device
         self.manual = manual
     }
@@ -185,7 +195,16 @@ public struct PracticeRecord: Equatable, Sendable {
         }
         let seconds = cycles.reduce(0) { $0 + $1.reduce(0, +) }
         self.init(id: id, start: start, seconds: Int(seconds.rounded()), cycles: engine.completedCycles,
-                  planned: engine.configuration.cycles, timing: engine.configuration.timing, steps: steps, device: device)
+                  planned: engine.configuration.cycles, timing: engine.configuration.timing, steps: steps,
+                  cycleSteps: cycles.map { cycle in cycle.map { Int($0.rounded()) } }, device: device)
+    }
+
+    /// The history's table of cycles by steps: a row for each cycle, its five step times. Known for every
+    /// practice the app timed since 1.8.4, and for any single cycle whose steps were kept; nil otherwise.
+    public var cycleRows: [[Int]]? {
+        if let cycleSteps { return cycleSteps }
+        if let steps, cycles == 1 { return [steps] }
+        return nil
     }
 
     /// A practice is kept once it has a whole cycle, however long that took.
@@ -207,6 +226,13 @@ public struct PracticeRecord: Equatable, Sendable {
             guard numbers.count == list.count else { return nil }
             steps = numbers
         }
+        var cycleSteps: [[Int]]?
+        if let value = object["cycleSteps"], !(value is NSNull) {
+            guard let list = value as? [Any] else { return nil }
+            let numbers = list.compactMap(Self.integer)
+            guard numbers.count == list.count, let rows = Self.rows(numbers) else { return nil }
+            cycleSteps = rows
+        }
         var device: String?
         if let value = object["device"], !(value is NSNull) {
             guard let text = value as? String else { return nil }
@@ -218,7 +244,14 @@ public struct PracticeRecord: Equatable, Sendable {
             manual = boolean.boolValue
         }
         self.init(id: id, start: start, seconds: seconds, cycles: cycles, planned: planned, timing: timing,
-                  steps: steps, device: device, manual: manual)
+                  steps: steps, cycleSteps: cycleSteps, device: device, manual: manual)
+    }
+
+    /// Five numbers a cycle, as files and Firestore keep them, back into a row for each cycle.
+    public static func rows(_ flat: [Int]) -> [[Int]]? {
+        let size = Stage.all.count
+        guard !flat.isEmpty, flat.count % size == 0 else { return nil }
+        return stride(from: 0, to: flat.count, by: size).map { Array(flat[$0..<($0 + size)]) }
     }
 
     /// A whole number, as JSON writes it: not a fraction, and not true or false.
@@ -242,6 +275,7 @@ public struct PracticeRecord: Equatable, Sendable {
         var fields = ["\"id\":\(Self.quoted(id))", "\"start\":\(Self.quoted(start.text))", "\"seconds\":\(seconds)",
                       "\"cycles\":\(cycles)", "\"planned\":\(planned)", "\"timing\":\(Self.quoted(timing.rawValue))"]
         if let steps { fields.append("\"steps\":[\(steps.map(String.init).joined(separator: ","))]") }
+        if let cycleSteps { fields.append("\"cycleSteps\":[\(cycleSteps.joined().map(String.init).joined(separator: ","))]") }
         if let device { fields.append("\"device\":\(Self.quoted(device))") }
         if manual { fields.append("\"manual\":true") }
         return "{\(fields.joined(separator: ","))}"

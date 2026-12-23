@@ -9,18 +9,26 @@ public struct SyncedRecord: Codable, Equatable, Sendable {
     public var planned: Int
     public var timing: String
     public var steps: [Int]?
+    /// Five numbers a cycle (PracticeRecord.cycleSteps, flat).
+    public var cycleSteps: [Int]?
     public var device: String?
     public var manual: Bool?
 
     public init(_ record: PracticeRecord) {
         id = record.id; start = record.start.text; seconds = record.seconds; cycles = record.cycles
         planned = record.planned; timing = record.timing.rawValue; steps = record.steps
+        cycleSteps = record.cycleSteps.map { Array($0.joined()) }
         device = record.device; manual = record.manual ? true : nil
     }
     public var practice: PracticeRecord? {
         guard let start = PracticeTime(start), let timing = TimingMode(rawValue: timing) else { return nil }
+        var rows: [[Int]]?
+        if let cycleSteps {
+            guard let read = PracticeRecord.rows(cycleSteps) else { return nil }
+            rows = read
+        }
         return PracticeRecord(id: id, start: start, seconds: seconds, cycles: cycles, planned: planned,
-                              timing: timing, steps: steps, device: device, manual: manual ?? false)
+                              timing: timing, steps: steps, cycleSteps: rows, device: device, manual: manual ?? false)
     }
 }
 

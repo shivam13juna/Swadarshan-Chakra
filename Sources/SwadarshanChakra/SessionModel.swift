@@ -51,6 +51,8 @@ final class SessionModel: NSObject, ObservableObject {
     /// Called only after Begin succeeds, never when opening setup, resuming, or changing steps.
     var didBeginSession: () -> Void = {}
     private var timer: Timer?
+    /// Keeps the display from sleeping while `keepsDisplayAwake`.
+    private var displayActivity: NSObjectProtocol?
     private let defaults: UserDefaults
     private let automaticTicks: Bool
     private let maximumUnobservedGap: TimeInterval = 2.5
@@ -468,6 +470,27 @@ final class SessionModel: NSObject, ObservableObject {
         } else {
             timer?.invalidate()
             timer = nil
+        }
+        updateDisplayActivity()
+    }
+
+    /// The display stays on from Begin until the practice ends, paused or not, while the practitioner is
+    /// with it, as on the phone and the website: a long step must never end with the screen going dark,
+    /// which would also pause it. Away, the display sleeps as it usually would.
+    var keepsDisplayAwake: Bool {
+        (engine.phase == .running || engine.phase == .paused || engine.phase == .confirming) && engine.isPresent
+    }
+
+    /// Only a live practice holds the display awake; previews and off-screen checks without ticks don't.
+    private func updateDisplayActivity() {
+        let wanted = keepsDisplayAwake && automaticTicks
+        if wanted, displayActivity == nil {
+            displayActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled],
+                reason: "A Swadarshan Chakra practice is under way")
+        } else if !wanted, let activity = displayActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            displayActivity = nil
         }
     }
 

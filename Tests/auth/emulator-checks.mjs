@@ -47,6 +47,18 @@ await test("account and revision security against the Firestore emulator", async
     await assertSucceeds(setDoc(entry(alice), data(4, 40)));
     await assertFails(deleteDoc(entry(alice)));
   });
+  await t.test("each cycle's step times are optional, five numbers a cycle, and never on a manual entry", async () => {
+    const detailed = data(5); detailed.record.steps = [120, 100, 95, 111, 52];
+    detailed.record.cycleSteps = [60, 50, 47, 55, 26, 60, 50, 48, 56, 26];
+    await assertSucceeds(setDoc(entry(alice), detailed));
+    const short = data(6); short.record.cycleSteps = [60, 50, 47, 55, 26]; await assertFails(setDoc(entry(alice), short));
+    const nested = data(6); nested.record.cycleSteps = { first: [60, 50, 47, 55, 26] }; await assertFails(setDoc(entry(alice), nested));
+    const manual = data(6); manual.record = { ...manual.record, cycles: 3, planned: 3, manual: true };
+    await assertSucceeds(setDoc(entry(alice), manual));
+    const manualDetailed = data(7); manualDetailed.record = { ...manual.record, cycleSteps: Array(15).fill(40) };
+    await assertFails(setDoc(entry(alice), manualDetailed));
+    const cleared = data(7); cleared.record.cycleSteps = null; await assertSucceeds(setDoc(entry(alice), cleared));
+  });
   await t.test("deletion blocks stale clients permanently and permits resumable erasure", async () => {
     const stale = environment.authenticatedContext("alice", { auth_time: 1 }).firestore();
     await assertFails(updateDoc(root(stale), { state: "deleted" }));

@@ -1,5 +1,48 @@
 # Implementation verification
 
+History step by step, a clearer trend, and the APK in releases (23 December 2026, also 1.8.4/build 16, the same unpublished version). Each practice now keeps every complete cycle's five step times (`cycleSteps`, flat, five numbers a cycle). Expanding a past session on the Mac, the website, and Android shows the completion screen's Step by step table: a row per cycle, then all together. Practices kept before keep only that last row. Under "Your practice patterns", the trend says what it counts (Time practiced or Cycles completed, switched at its top right) and compares like with like ("18 hr 15 min practiced in the last 4 weeks, up 24% from 14 hr 45 min in the 4 weeks before"). Three charts follow, always shown: each of the last 30 days, 12 weeks, and 12 months, each with its total, its average, its best, and the periods practiced. Averages and counts start from the first practice when that falls inside a chart. The Firestore rules accept the new optional field (length `cycles × 5`, never on manual entries). Before any app sent the field, they were checked in the emulator and deployed to `swadarshan-chakra`. The release workflow now also builds, signs, and attaches the Android APK; the signing key is in two repository secrets.
+
+Checks:
+
+- **`./scripts/check.sh`:** 73 Swift checks (1,205 assertions), 38 web engine checks, 17 web history checks, and 6 sync/storage tests. The Swift and web checks assert the same numbers and words for the three charts on the shared fixture, by hand-checked sums.
+- **Firestore emulator:** 7 rule checks. The new one accepts a record with each cycle's step times or with none. It refuses a wrong length, a map in place of the list, and the field on a manual entry.
+- **Packaged Mac app:** 74 history integration checks, the new one confirming that a saved practice keeps its cycle's step times. The live timer verification passed.
+- **Browser:** 98 practice UI checks.
+  - 3 new ones confirm that each mode saves five step times a cycle.
+  - 12 new ones cover the history at 1440×900 and 390×844: the table of a practice and of an older one, columns that never touch, and "Total" alone on a phone, the completion screen unchanged. They also cover the trend's titles, its 30/12/12 bars and numbers in time and in cycles, and the switch's pressed state.
+- **Native previews:** all 67 rendered, 3 of them new captures of the whole history at 1024, 1440 (a practice open), and 2560 (in cycles). The completion screen's Step by step table now shares its code with the history's, and looks as before.
+- **Website:** compared with the Mac at 1440, 1024, and 2560 wide, and on phones 390 and 360 wide.
+- **Release workflow:** the key restored from base64 matched byte for byte; the release APK built, and `apksigner` printed SHA-1 `9b510d34…953d`.
+
+Not verified: the workflow's first run on GitHub, and the new history on the Android emulator (the website's phone layout was checked instead). The practice history files were not touched; the signed-in Mac app keeps its history in its account store.
+
+Android app and Freestyle by default (23 December 2026, 1.8.4/build 16). The new Android app (`android/`, see [android.md](android.md)) wraps the website's own files, bundled for offline use, in a WebView shell. Practice controls:
+
+- A swipe left, or Volume +, moves on; a swipe right, or Volume −, goes back.
+- A tap in the middle of a step shows or hides its text, as S does; taps near the sides do nothing.
+- Back pauses and resumes.
+
+From Begin until the practice ends the screen stays on and the system bars hide. The Mac (a display-sleep activity) and the website (the Screen Wake Lock, previously held only while a step ran) now keep the screen on for the same span, paused or not, while one is with the practice. Held upright, each picture shows whole on a blurred copy of itself. The website on phones and tall Mac windows do the same. On phones, completion and setup now end their first screen at the footer. Setup opens in Freestyle on the Mac, the website, and Android: existing settings switch once, and a timer begun afterwards is remembered.
+
+Checks:
+
+- **`./scripts/check.sh`:** 71 Swift checks (1,131 assertions, including the one-time Freestyle switch), 38 web engine checks, 15 web history checks, and the sync/storage tests.
+- **Packaged Mac app:** 73 history integration checks, including "setup opens in freestyle by default" and seven for the display staying on: on from the first card, through a pause and the End now question; free to sleep on setup, away, and after the end.
+- **Debug Mac app:** the live timer verification, with its real clicks on the halves. While it ran, `pmset -g assertions` showed PreventUserIdleDisplaySleep and PreventUserIdleSystemSleep named "A Swadarshan Chakra practice is under way", both gone once it ended.
+- **Browser:** 83 practice UI checks, 11 of them new, with the wake lock recorded:
+  - none on setup; held from the first card, through a pause and the End now question
+  - let go while the page is hidden, and asked for again on return
+  - asked for again when the browser lets it go
+  - let go on completion and on ending early
+- **Earlier browser suites,** re-run under Firebase headers: 86 cycle-ending, 53 freestyle/pause, and 22 calendar layout checks.
+- **Native previews:** all 65 rendered. Each capture now starts from fresh settings, so setup shows Freestyle; the tall-window step was inspected.
+- **Android 16 emulator (Pixel 7, WebView 159), with real `adb` input:**
+  - Debug build: 30 practice checks, 5 backup checks through Android's save and open dialogs, 8 rotation and ending checks, and 5 focus checks (Android's first-time full-screen notice and the notification shade leave the practice running; Home pauses).
+  - Signed release APK: 13 checks through the accessibility tree, and 7 with the screen timeout set to 15 seconds: the screen went dark on setup, stayed on through 25 untouched seconds of a step and of a pause, and went dark again after the practice.
+  - The keep-screen-on flag was read with DevTools detached, because WebView keeps the screen on while DevTools is attached.
+
+Not verified: a physical phone, 3-button navigation, TalkBack, other WebView versions, and process death mid-practice. Google sign-in is not in the Android app yet. The practice history file was unchanged. Test scripts and captures are in `.artifacts/android-app`.
+
 Session fullscreen and compact calendars (19 December 2026, 1.8.3/build 15): the Mac app opens setup in an ordinary window. The existing saved preference now controls entry when Begin succeeds, labelled **Start sessions in full screen**. A session begun from a window returns to that window on completion, End after this cycle, or End now. Sessions begun from an already-fullscreen window preserve that mode. Manual fullscreen exits are respected during the session. Display notifications caused by hiding the menu bar/Dock no longer pause a new practice; actual display geometry/scale changes retain the absence behavior.
 
 The signed release app passed all 20 focused `--smoke-test-window` checks, including native fullscreen state, menu-bar/Dock presentation, restoration of window size/position, both preference states, normal/early completion, reopening, and cancellation of a queued entry when closed. The broader keyboard smoke test was not run to completion. `./scripts/check.sh` passed 70 Swift checks (1,119 assertions), 37 web engine checks, 15 web history checks, and 5 sync/storage tests; the release app and web build succeeded.
@@ -22,7 +65,7 @@ Google authentication and sync (12 December 2026, 1.7.0/build 11): the Mac uses 
 
 Build-folder cleanup (11 December 2026): removed 64 obsolete `.app-build.*` directories containing unused previous app bundles or empty staging directories, freeing 1.63 GiB. The current signed app was preserved. The build script now cleans its staging directory on exit, retains a previous executable while it is in use or cannot be checked, and removes completed staging directories on a later build once unused. It preserves recovery copies and skips unfinished builds. Shell syntax and eight isolated filesystem checks passed, covering unused/running copies, inspection failure, unsuccessful builds, recovery, success, subsequent cleanup, and preservation of the current app. A normal release build and signature verification also passed, leaving no staging folders in `dist`. At that cleanup stage, Google authentication was only a proposal; the implementation status is recorded above and in `auth.md`.
 
-Validated on this Mac with macOS 27.2.1, Apple Silicon, Swift 6.4.2, and the Command Line Tools 27.2, building against their macOS 26.5 SDK (see Building with the Command Line Tools below). The deployment target remains macOS 13.0. `./scripts/build-app.sh` produced the updated, ad-hoc-signed release bundle at `dist/Swadarshan Chakra.app` (version 1.6.0, build 10), stamped with the 26.5 SDK.
+Validated on this Mac with macOS 27.2.1, Apple Silicon, Swift 6.4.2, and the Command Line Tools 27.2, building against their macOS 26.5 SDK (see Building with the Command Line Tools below). The deployment target remains macOS 13.0. `./scripts/build-app.sh` produced the updated, ad-hoc-signed release bundle at `dist/Swadarshan Chakra.app` (version 1.8.4, build 16), stamped with the 26.5 SDK, and `./scripts/build-android.sh` the signed `dist/Swadarshan-Chakra-1.8.4.apk`.
 
 In 1.6.0, **End after this cycle** resumes the same step if paused and finishes the selected cycle without opening the next. Its label stays visible on steps and cards, and Cancel restores the original plan. **End now**, Restart, Close, Quit, and browser checkpoints keep only completed cycles and their time. With zero completed cycles, nothing is saved; existing history and imported backups remain readable as recorded. `./scripts/check.sh` passes 69 Swift checks with 1,100 assertions, 37 web engine checks, and 15 web history checks. They cover both timed modes, fractional step durations, freestyle, cards, paused time, cancellation, going back across a cycle, confirmation cancellation, reset, and exclusion of incomplete-cycle time from records and weekly averages. The packaged app passes 53 history integration checks on temporary files. An isolated Chrome Headless Shell run under the Firebase headers passes 86 UI checks: real clicks and keys, two of three cycles, automatic timed completion, cancellation, immediate ending, reload persistence, and controls and confirmations at desktop, compact, phone, and landscape sizes. No browser or CSP errors. All 55 native previews rendered at the requested bounds, including scheduled endings, early completion, and discard confirmations; the new controls, compact confirmation, and phone and landscape layouts were visually inspected. The full-screen Accessibility smoke test was not rerun.
 
