@@ -1,9 +1,22 @@
 import SwiftUI
 import MeditationCore
 
-/// The journey: every practice kept on this Mac, as totals, a calendar of days, the trend over recent
-/// weeks, and the hours of the week the practitioner tends to practice; with a backup to carry it all to
-/// another Mac or the web. It follows practice in the same scroll, with its own section boundary.
+/// What the history shows as it opens. The preview captures choose; the app opens on these.
+struct JourneyOpening {
+    /// A practice to show open.
+    var expanded: String?
+    var measure: PracticeInsights.Measure = .time
+    var chart: PracticeInsights.Chart = .span(.sevenDays)
+    /// The calendar's year, shaded by time or by cycles, in place of its month.
+    var year: PracticeInsights.Measure?
+    var stepsOverTime = false
+    var sittings = false
+}
+
+/// The journey: every practice kept on this Mac, as totals, a calendar of days by the month or the year,
+/// personal bests, the trend over recent weeks and practice as it adds up, the time a cycle and its steps take,
+/// and when the practitioner tends to practice and for how long; with a backup to carry it all to another Mac or
+/// the web. It follows practice in the same scroll, with its own section boundary.
 struct JourneyView: View {
     @ObservedObject var model: SessionModel
     /// The available width inside the history section.
@@ -11,14 +24,19 @@ struct JourneyView: View {
     /// The window's compact sizes.
     let compact: Bool
     var addedPractice: PracticeRecord? = nil
-    /// For the preview captures: a practice to show open, and what the trend counts.
-    var expandedOnAppear: String? = nil
-    var measureOnAppear: PracticeInsights.Measure? = nil
+    var opening = JourneyOpening()
     @State private var month: CivilDate?
+    /// The calendar shows twelve months, this many years back, shaded by time or by cycles.
+    @State private var showsYear = false
+    @State private var yearsBack = 0
+    @State private var yearMeasure: PracticeInsights.Measure = .time
     @State private var selectedDay: Int?
     @State private var expandedPractice: String?
     @State private var visiblePractices = 5
     @State private var trendMeasure: PracticeInsights.Measure = .time
+    @State private var trendChart: PracticeInsights.Chart = .span(.sevenDays)
+    @State private var stepsOverTime = false
+    @State private var showsSittings = false
 
     /// The calendar and sessions share a row from 760 points; patterns always follow below.
     enum Arrangement { case wide, medium, narrow }
@@ -59,14 +77,16 @@ struct JourneyView: View {
                 HStack {
                     Text("YOUR PRACTICE PATTERNS").font(.system(size: 10, weight: .medium)).tracking(1.5)
                     Spacer()
-                    Text("Current streak: \(insights.streakValue) · Best: \(HistoryText.count(insights.bestStreak, "day"))")
+                    Text("Current streak: \(insights.streakValue)")
                         .font(.system(size: 12))
                 }
                 .foregroundColor(Palette.muted).padding(.top, 18)
+                BestsCard(bests: insights.bests, width: width - 2 * cardPadding, dense: dense)
+                    .journeyCard(padding: cardPadding)
                 trendCard(insights)
-                rhythmCard(insights, cardWidth: width)
+                habitCards(insights)
             }
-            Text("ON THIS MAC · ALWAYS OFFLINE")
+            Text("GUEST HISTORY STAYS ON THIS MAC · OPTIONAL ACCOUNT SYNC · NO TRACKING")
                 .font(.system(size: 9, weight: .medium)).tracking(1.6).foregroundColor(Palette.muted)
                 .padding(.top, 12)
         }
@@ -75,11 +95,17 @@ struct JourneyView: View {
         .accessibilityLabel("Your practice history")
         .accessibilityIdentifier("journey")
         .onAppear {
-            if let expandedOnAppear { expandedPractice = expandedOnAppear }
-            if let measureOnAppear { trendMeasure = measureOnAppear }
+            expandedPractice = opening.expanded
+            trendMeasure = opening.measure
+            trendChart = opening.chart
+            showsYear = opening.year != nil
+            yearMeasure = opening.year ?? .time
+            stepsOverTime = opening.stepsOverTime
+            showsSittings = opening.sittings
         }
         .onChange(of: addedPractice) { record in
             guard let record else { return }
+            showsYear = false
             month = CivilDate(dayNumber: record.day)
             selectDay(record.day)
             let records = Array(model.history.records(on: record.day).reversed())
@@ -184,66 +210,109 @@ struct JourneyView: View {
 
     // MARK: Calendar
 
+    /// One month, or the year at a glance: the switch at its top right picks, and both keep the card one height.
     private func calendarCard(_ insights: PracticeInsights) -> some View {
         let today = insights.today
         let shown = month ?? CivilDate(dayNumber: today)
         let first = CivilDate(year: shown.year, month: shown.month, day: 1)?.dayNumber ?? today
-        let length = CivilDate.days(inMonth: shown.month, year: shown.year)
-        let leading = (CivilDate.weekday(first) - insights.firstWeekday + 7) % 7
-        // Always six weeks, so the card keeps its height from month to month.
+        let earliest = CivilDate(dayNumber: insights.firstDay ?? today), current = CivilDate(dayNumber: today)
+        let year = insights.year(back: yearsBack)
+        let canGoBack = showsYear ? (insights.firstDay ?? today) < year[0].start : (shown.year, shown.month) > (earliest.year, earliest.month)
+        let canGoForward = showsYear ? yearsBack > 0 : (shown.year, shown.month) < (current.year, current.month)
+        let unit = showsYear ? "year" : "month"
+
+        return VStack(alignment: .leading, spacing: dense ? 10 : 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Eyebrow(text: "CALENDAR")
+                    Spacer()
+                    ViewSwitch(choices: [(false, "Month", "Show one month, day by day"), (true, "Year", "Show twelve months at a glance")],
+                               selection: Binding(get: { showsYear }, set: { shows in
+                                   if shows && !showsYear { yearsBack = insights.yearPage(of: first) }
+                                   showsYear = shows
+                               }), identifier: "calendar-view")
+                }
+                HStack(spacing: 8) {
+                    Text(showsYear ? insights.yearTitle(back: yearsBack) : "\(HistoryText.months[shown.month - 1]) \(String(shown.year))")
+                        .font(.system(size: dense ? 19 : 21, weight: .regular, design: .serif)).foregroundColor(Palette.ivory)
+                        .accessibilityIdentifier("calendar-month")
+                    Spacer()
+                    pageButton("chevron.left", "Previous \(unit)", enabled: canGoBack) {
+                        if showsYear { yearsBack += 1 } else { step(shown, by: -1) }
+                    }
+                    pageButton("chevron.right", "Next \(unit)", enabled: canGoForward) {
+                        if showsYear { yearsBack -= 1 } else { step(shown, by: 1) }
+                    }
+                }
+            }
+            if showsYear {
+                // As tall as the month's days and their names, less what the row below it takes beyond the month's.
+                YearGrid(insights: insights, months: year, measure: yearMeasure, selectedDay: selectedDay, dense: dense) { start in
+                    showsYear = false
+                    show(CivilDate(dayNumber: start))
+                }
+                .frame(height: monthHeight - (Self.switchHeight - Self.detailHeight))
+            } else {
+                monthGrid(first, insights).frame(height: monthHeight)
+            }
+            Rectangle().fill(Palette.gold.opacity(0.14)).frame(height: 0.7)
+            if showsYear {
+                HStack(spacing: 8) {
+                    Text(PracticeInsights.yearSummary(year, yearMeasure)).font(.system(size: 12)).foregroundColor(Palette.muted)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .accessibilityIdentifier("year-summary")
+                    Spacer(minLength: 0)
+                    ViewSwitch(choices: [PracticeInsights.Measure.time, .cycles].map { ($0, $0.title, "Shade the days by their \($0.title.lowercased())") },
+                               selection: $yearMeasure, identifier: "year-measure")
+                }
+                .frame(height: Self.switchHeight)
+            } else {
+                Text(selectedDay.map { Journey.dayLabel($0, insights.totals(on: $0)) } ?? "Select a day to see its sessions.")
+                    .font(.system(size: 12)).foregroundColor(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: Self.detailHeight, alignment: .topLeading)
+            }
+        }
+        .journeyCard(padding: cardPadding)
+    }
+
+    private static let switchHeight: CGFloat = 32, detailHeight: CGFloat = 15
+    private var dayHeight: CGFloat { dense ? 38 : 40 }
+    /// The weekdays' names, then always six weeks, so the card keeps its height from month to month.
+    private var monthHeight: CGFloat { 12 + (dense ? 10 : 12) + 6 * dayHeight + 5 * 5 }
+
+    private func monthGrid(_ first: Int, _ insights: PracticeInsights) -> some View {
+        let date = CivilDate(dayNumber: first)
+        let length = CivilDate.days(inMonth: date.month, year: date.year)
+        let leading = (CivilDate.weekday(first) - PracticeInsights.firstWeekday + 7) % 7
         let cells: [Int?] = (0..<42).map { index in
             let offset = index - leading
             return (0..<length).contains(offset) ? first + offset : nil
         }
-        let earliest = CivilDate(dayNumber: insights.firstDay ?? today)
-        let current = CivilDate(dayNumber: today)
-        let canGoBack = (shown.year, shown.month) > (earliest.year, earliest.month)
-        let canGoForward = (shown.year, shown.month) < (current.year, current.month)
-        let cellHeight: CGFloat = dense ? 38 : 40
-
         return VStack(alignment: .leading, spacing: dense ? 10 : 12) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Eyebrow(text: "CALENDAR")
-                    Text("\(HistoryText.months[shown.month - 1]) \(String(shown.year))")
-                        .font(.system(size: dense ? 19 : 21, weight: .regular, design: .serif)).foregroundColor(Palette.ivory)
-                        .accessibilityIdentifier("calendar-month")
-                }
-                Spacer()
-                monthButton("chevron.left", "Previous month", enabled: canGoBack) { step(shown, by: -1) }
-                monthButton("chevron.right", "Next month", enabled: canGoForward) { step(shown, by: 1) }
-            }
             HStack(spacing: 5) {
-                ForEach(insights.weekdayOrder, id: \.self) { weekday in
+                ForEach(PracticeInsights.weekdayOrder, id: \.self) { weekday in
                     Text(HistoryText.weekdays[weekday].prefix(3).uppercased())
                         .font(.system(size: 9, weight: .medium)).tracking(1).foregroundColor(Palette.muted)
                         .frame(maxWidth: .infinity)
                 }
             }
+            .frame(height: 12)
             .accessibilityHidden(true)
             VStack(spacing: 5) {
                 ForEach(0..<6, id: \.self) { row in
                     HStack(spacing: 5) {
                         ForEach(0..<7, id: \.self) { column in
                             if let day = cells[row * 7 + column] {
-                                dayCell(day, insights: insights, selected: day == selectedDay, height: cellHeight)
+                                dayCell(day, insights: insights, selected: day == selectedDay, height: dayHeight)
                             } else {
-                                Color.clear.frame(maxWidth: .infinity).frame(height: cellHeight)
+                                Color.clear.frame(maxWidth: .infinity).frame(height: dayHeight)
                             }
                         }
                     }
                 }
             }
-            Rectangle().fill(Palette.gold.opacity(0.14)).frame(height: 0.7)
-            if let selectedDay {
-                Text(Journey.dayLabel(selectedDay, insights.totals(on: selectedDay)))
-                    .font(.system(size: 12)).foregroundColor(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("Select a day to see its sessions.").font(.system(size: 12)).foregroundColor(Palette.muted)
-            }
         }
-        .journeyCard(padding: cardPadding)
     }
 
     /// Date and cycles share the top row; time has its own row. If those values cannot fit,
@@ -423,7 +492,7 @@ struct JourneyView: View {
         expandedPractice = nil
     }
 
-    private func monthButton(_ symbol: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+    private func pageButton(_ symbol: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
                 .frame(width: 30, height: 30)
@@ -438,10 +507,14 @@ struct JourneyView: View {
         .accessibilityLabel(label)
     }
 
-    /// In the current month show recent sessions; in another, pick its last day with practice, or its first.
     private func step(_ shown: CivilDate, by months: Int) {
         let index = shown.year * 12 + shown.month - 1 + months
-        guard let next = CivilDate(year: index / 12, month: index % 12 + 1, day: 1) else { return }
+        if let next = CivilDate(year: index / 12, month: index % 12 + 1, day: 1) { show(next) }
+    }
+
+    /// Turns the calendar to a month. In the current one show recent sessions; in another, pick its last day with
+    /// practice, or its first.
+    private func show(_ next: CivilDate) {
         month = next
         let today = CivilDate(dayNumber: model.insights.today)
         if today.year == next.year && today.month == next.month {
@@ -455,41 +528,44 @@ struct JourneyView: View {
 
     // MARK: Trend
 
-    /// What it counts and how the last four weeks went, then each of the last 30 days, 12 weeks and 12
-    /// months, each with its total, average, best and periods practiced: side by side when the card is wide,
-    /// one above another when it isn't.
+    /// What it shows, and over which days, weeks or months, or as it adds up; what that comes to in a few words; then
+    /// the chart itself, one at a time.
     private func trendCard(_ insights: PracticeInsights) -> some View {
-        let measure = trendMeasure
-        let inner = width - 2 * cardPadding
-        let beside = inner >= 960
-        let chartGap: CGFloat = beside ? 32 : 24
-        let chartWidth = beside ? ((inner - 2 * chartGap) / 3).rounded(.down) : inner
+        let series: PracticeInsights.Series? = { if case .span(let span) = trendChart { return insights.series(span) } else { return nil } }()
+        let running = insights.running(trendChart)
+        // A time per cycle doesn't add up, so the running totals show the time instead, until there's a trend again.
+        let measure = running != nil && trendMeasure == .pace ? .time : trendMeasure
+        let trend = running?.trend(measure) ?? series!.trend(measure)
         return VStack(alignment: .leading, spacing: dense ? 10 : 12) {
             HStack(alignment: .center, spacing: 12) {
-                Eyebrow(text: PracticeInsights.trendEyebrow(measure).uppercased())
-                    .accessibilityIdentifier("trend-eyebrow")
+                Eyebrow(text: (running?.eyebrow(measure) ?? measure.eyebrow).uppercased()).accessibilityIdentifier("trend-eyebrow")
                 Spacer(minLength: 0)
-                measureSwitch
+                ViewSwitch(choices: PracticeInsights.Measure.allCases.filter { running == nil || $0 != .pace }.map { ($0, $0.title, $0.help) },
+                           selection: Binding(get: { measure }, set: { trendMeasure = $0 }), identifier: "trend-measure")
+                chartMenu
             }
             HStack(spacing: 10) {
-                Image(systemName: Journey.trendSymbol(insights.trend(measure)))
+                Image(systemName: Journey.trendSymbol(trend))
                     .font(.system(size: 17, weight: .regular)).foregroundColor(Palette.gold)
-                Text(insights.trendTitle(measure))
+                Text(running?.title(measure) ?? series!.trendTitle(measure))
                     .font(.system(size: dense ? 22 : 25, weight: .regular, design: .serif)).foregroundColor(Palette.ivory)
                     .accessibilityIdentifier("trend-title")
             }
-            Text(insights.trendDetail(measure)).font(.system(size: 12)).foregroundColor(Palette.muted)
-                .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("trend-detail")
-            let layout = beside ? AnyLayout(HStackLayout(alignment: .top, spacing: chartGap))
-                                : AnyLayout(VStackLayout(alignment: .leading, spacing: chartGap))
-            layout {
-                ForEach(PracticeInsights.Scale.allCases, id: \.self) { scale in
-                    trendChart(insights.series(scale), measure: measure, width: chartWidth)
-                        .frame(width: chartWidth, alignment: .topLeading)
-                }
+            HStack(alignment: .center, spacing: 9) {
+                if series != nil, trend != .resting { TrendKey() }
+                Text(running?.detail(measure) ?? series!.trendDetail(measure)).font(.system(size: 12)).foregroundColor(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("trend-detail")
             }
-            .padding(.top, 10)
+            .help(series?.trendHelp ?? "")
+            if let running {
+                if running.names.count > 1 { RunningKey(names: running.names) }
+                RunningChart(running: running, measure: measure, width: width - 2 * cardPadding, dense: dense)
+                    .padding(.top, running.names.count > 1 ? 10 : 14)
+            } else if let series {
+                TrendChart(series: series, measure: measure, width: width - 2 * cardPadding, dense: dense)
+                    .padding(.top, 14)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .journeyCard(padding: cardPadding)
@@ -497,127 +573,91 @@ struct JourneyView: View {
         .accessibilityIdentifier("trend")
     }
 
-    /// Time or cycles, for the headline and all three charts.
-    private var measureSwitch: some View {
-        HStack(spacing: 2) {
-            ForEach(PracticeInsights.Measure.allCases, id: \.self) { measure in
-                let selected = trendMeasure == measure
-                Button { trendMeasure = measure } label: {
-                    Text(measure == .time ? "Time" : "Cycles")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(selected ? Palette.gold : Palette.muted)
-                        .padding(.horizontal, 11).padding(.vertical, 4)
-                        .background(selected ? Palette.gold.opacity(0.14) : Color.clear, in: Capsule())
-                        .contentShape(Capsule())
+    /// The days, weeks or months it covers, or a running total: a drop-down like setup's.
+    private var chartMenu: some View {
+        Menu {
+            ForEach(PracticeInsights.Chart.groups, id: \.title) { group in
+                Picker(group.title, selection: $trendChart) {
+                    ForEach(group.charts, id: \.self) { Text($0.title).tag($0) }
                 }
-                .buttonStyle(.plain)
-                .help(measure == .time ? "Count the time practiced" : "Count the cycles completed")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("trend-measure-\(measure.rawValue)")
+                .pickerStyle(.inline)
             }
+        } label: {
+            HStack(spacing: 6) {
+                Text(trendChart.title).font(.system(size: 12, weight: .medium)).foregroundColor(Palette.ivory)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundColor(Palette.gold)
+            }
+            .contentShape(Rectangle())
         }
-        .padding(2)
-        .overlay(Capsule().stroke(Palette.ivory.opacity(0.14), lineWidth: 0.7))
-        .fixedSize()
+        .menuStyle(.button).buttonStyle(QuietButtonStyle(compact: true)).menuIndicator(.hidden).fixedSize()
+        .help("Choose the days, weeks or months to show, or practice as it adds up")
+        .accessibilityLabel("Show: \(trendChart.title)")
+        .accessibilityIdentifier("trend-span")
     }
 
-    /// One span's bars, this period's dimmer as it isn't over; then what they add up to.
-    private func trendChart(_ series: PracticeInsights.Series, measure: PracticeInsights.Measure, width: CGFloat) -> some View {
-        let values = series.values(measure)
-        let most = max(values.max() ?? 0, 1)
-        let daily = series.scale == .days
-        let spacing: CGFloat = daily ? (dense ? 2 : 3) : (dense ? 5 : 7)
-        let labels = series.labels
-        let stats = series.summary(measure)
-        let columns = width >= 520 ? 4 : 2
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(series.title.uppercased())
-                .font(.system(size: 9, weight: .medium)).tracking(1.4).foregroundColor(Palette.muted)
-            VStack(spacing: 6) {
-                GeometryReader { chart in
-                    HStack(alignment: .bottom, spacing: spacing) {
-                        ForEach(values.indices, id: \.self) { index in
-                            let value = values[index]
-                            let current = index == values.count - 1
-                            RoundedRectangle(cornerRadius: daily ? 2 : 3)
-                                .fill(value == 0 ? Palette.ivory.opacity(0.07)
-                                      : (current ? Palette.gold.opacity(0.5) : Palette.gold.opacity(0.88)))
-                                .frame(height: value == 0 ? 2 : max(4, chart.size.height * CGFloat(value) / CGFloat(most)))
-                                .frame(maxWidth: .infinity)
-                                .help(series.bar(index, measure))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                }
-                .frame(height: dense ? 76 : 88)
-                HStack {
-                    Text(labels[0])
-                    Spacer()
-                    Text(labels[1])
-                    Spacer()
-                    Text(labels[2])
-                }
-                .font(.system(size: 9, weight: .medium)).foregroundColor(Palette.muted)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(series.spoken(measure))
-            .accessibilityIdentifier("trend-\(series.scale.rawValue)")
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
-                ForEach(0..<(stats.count / columns), id: \.self) { row in
-                    GridRow {
-                        ForEach(0..<columns, id: \.self) { column in
-                            let stat = stats[row * columns + column]
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(stat.title.uppercased())
-                                    .font(.system(size: 8.5, weight: .medium)).tracking(1.1).foregroundColor(Palette.muted)
-                                    .lineLimit(1).minimumScaleFactor(0.8)
-                                Text(stat.value)
-                                    .font(.system(size: dense ? 13 : 14, weight: .regular, design: .rounded)).monospacedDigit()
-                                    .foregroundColor(Palette.ivory).lineLimit(1).minimumScaleFactor(0.75)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .help(stat.help)
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
-                }
-            }
-            .padding(.top, 2)
-            .accessibilityIdentifier("trend-\(series.scale.rawValue)-summary")
+    /// Where the time goes and when it's practiced: two cards of one height, or one above the other when it's narrow.
+    private func habitCards(_ insights: PracticeInsights) -> some View {
+        let beside = width >= 900
+        let cardWidth = beside ? ((width - gap) / 2).rounded(.down) : width
+        let layout = beside ? AnyLayout(HStackLayout(alignment: .top, spacing: gap)) : AnyLayout(VStackLayout(spacing: gap))
+        return layout {
+            StepTimesCard(times: insights.stepTimes, trend: insights.stepTrend, overTime: $stepsOverTime)
+                .journeyCard(padding: cardPadding)
+            rhythmCard(insights, cardWidth: cardWidth)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Rhythm
 
-    /// The hours of the week beside their notes when the card is wide enough, above them when it isn't.
+    /// When: the hours of the week beside their notes when the card is wide enough, above them when it isn't. Or how
+    /// long: the average sitting in each part of the day.
     private func rhythmCard(_ insights: PracticeInsights, cardWidth: CGFloat) -> some View {
         let beside = cardWidth - 2 * cardPadding >= 800
         return VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(text: "WHEN YOU PRACTICE · LAST 12 WEEKS")
-            let layout = beside ? AnyLayout(HStackLayout(alignment: .top, spacing: 22)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-            layout {
-                heatMap(insights).frame(maxWidth: beside ? 520 : .infinity)
-                VStack(alignment: .leading, spacing: 9) {
-                    ForEach(insights.rhythmNotes, id: \.self) { note in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Circle().fill(Palette.gold.opacity(0.8)).frame(width: 4, height: 4).offset(y: -2)
-                            Text(note).font(.system(size: 12)).foregroundColor(Palette.ivory.opacity(0.86))
-                                .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                Eyebrow(text: "\(showsSittings ? "HOW LONG YOU SIT" : "WHEN YOU PRACTICE") · LAST 12 WEEKS")
+                    .accessibilityIdentifier("rhythm-eyebrow")
+                Spacer(minLength: 0)
+                ViewSwitch(choices: [(false, "When", "Show the hours of the week you practice"),
+                                     (true, "How long", "Show how long you sit in each part of the day")],
+                           selection: $showsSittings, identifier: "rhythm-view")
+            }
+            if showsSittings {
+                Text(insights.sittings.note).font(.system(size: 12)).foregroundColor(Palette.muted)
+                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("sittings-note")
+                SittingRows(sittings: insights.sittings)
+                Text(insights.sittings.source).font(.system(size: 11)).foregroundColor(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                let layout = beside ? AnyLayout(HStackLayout(alignment: .top, spacing: 22)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+                layout {
+                    heatMap(insights).frame(maxWidth: beside ? 520 : .infinity)
+                    VStack(alignment: .leading, spacing: 9) {
+                        ForEach(insights.rhythmNotes, id: \.self) { note in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Circle().fill(Palette.gold.opacity(0.8)).frame(width: 4, height: 4).offset(y: -2)
+                                Text(note).font(.system(size: 12)).foregroundColor(Palette.ivory.opacity(0.86))
+                                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("rhythm-notes")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("rhythm-notes")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .journeyCard(padding: cardPadding)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("rhythm")
     }
 
     private func heatMap(_ insights: PracticeInsights) -> some View {
         let cellHeight: CGFloat = dense ? 13 : 15
         return VStack(alignment: .leading, spacing: 3) {
-            ForEach(insights.weekdayOrder, id: \.self) { weekday in
+            ForEach(PracticeInsights.weekdayOrder, id: \.self) { weekday in
                 HStack(spacing: 3) {
                     Text(HistoryText.weekdays[weekday].prefix(3))
                         .font(.system(size: 9, weight: .medium)).foregroundColor(Palette.muted)

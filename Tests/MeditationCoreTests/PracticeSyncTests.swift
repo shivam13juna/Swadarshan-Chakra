@@ -9,7 +9,14 @@ struct PracticeSyncTests {
         try profile.change(to: PracticeHistory([record]), installation: installation)
         let first = profile.pending.values.first!, key = first.key
         Check.isFalse(key.contains("/")); Check.equal(first.writerRevision, 1)
+        // A sync that brings back only what's here, up to the same moment, has found nothing new.
+        profile.cursor = "2026-12-10T01:10:00Z"
+        Check.isFalse(profile.hasAll([first], through: profile.cursor))   // Still waiting to be sent.
         try profile.accept(first); Check.equal(profile.pending.count, 0)
+        Check.isTrue(profile.hasAll([first], through: profile.cursor)); Check.isTrue(profile.hasAll([], through: profile.cursor))
+        Check.isFalse(profile.hasAll([first], through: "2026-12-10T01:20:00Z"))
+        var newer = first; newer.writerRevision += 1
+        Check.isFalse(profile.hasAll([first, newer], through: profile.cursor))
         try profile.change(to: PracticeHistory(), installation: installation)
         let tombstone = profile.pending[key]!
         Check.equal(tombstone.writerRevision, 2); Check.isTrue(tombstone.deleted)

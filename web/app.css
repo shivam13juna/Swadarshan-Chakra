@@ -11,6 +11,8 @@
   /* Cycles, wherever the journey counts them: sky blue against the gold of time; deep blue on full gold. */
   --cycles: #94c4ff;
   --cycles-on-gold: #1c3d7a;
+  /* Last month's line, behind this month's gold. */
+  --before: #7d879c;
   --serif: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --rounded: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -1507,7 +1509,13 @@ button { cursor: pointer; }
 .calendar-card { display: flex; flex-direction: column; gap: 12px; }
 .trend-card { container: trend / inline-size; display: flex; flex-direction: column; gap: 12px; }
 .rhythm-card { container: rhythm / inline-size; display: flex; flex-direction: column; gap: 12px; }
+.bests-card { container: bests / inline-size; display: flex; flex-direction: column; gap: 14px; }
+.steps-card { container: steps / inline-size; display: flex; flex-direction: column; gap: 12px; }
 .patterns { display: flex; flex-direction: column; gap: 16px; }
+.patterns h3.eyebrow { margin: 0; }
+.patterns .card-head h3.eyebrow { margin-right: auto; }
+/* Where the time goes, beside when it's practiced: two cards of one height, one above the other when narrow. */
+.habits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .patterns-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 18px; color: var(--muted); font-size: 12px; }
 .history-footer { padding-top: 12px; color: var(--muted); font-size: 10px; letter-spacing: 1px; }
 .sessions-card { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -1546,7 +1554,18 @@ button { cursor: pointer; }
 .session-detail .time-table tfoot th,
 .session-detail .time-table tfoot td { position: static; background: none; }
 
-.calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* A card's title, with the switch between its views at the right (ViewSwitch). */
+.card-head { display: flex; align-items: center; gap: 12px; }
+.card-head .eyebrow { min-width: 0; margin-right: auto; }
+.view-switch { display: inline-flex; flex: none; gap: 2px; padding: 2px; border: 0.7px solid rgba(245, 237, 217, 0.14); border-radius: 8px; }
+.view-switch button { padding: 6px 12px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 500; line-height: 1.3; white-space: nowrap; cursor: pointer; }
+.view-switch button[aria-pressed="true"] { background: rgba(217, 184, 117, 0.14); color: var(--gold); }
+.view-switch button:hover:not([aria-pressed="true"]) { color: var(--ivory); }
+.view-switch button:focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
+
+.calendar-head { display: flex; flex-direction: column; gap: 4px; }
+.calendar-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.calendar-title .card-title { margin: 0; }
 .card-title { margin: 5px 0 0; font-family: var(--serif); font-size: 21px; font-weight: 400; line-height: 1.2; }
 .month-buttons { display: flex; gap: 8px; }
 
@@ -1635,10 +1654,10 @@ button { cursor: pointer; }
 }
 
 /* From an empty day or hour to a full one: faint ivory, then four depths of gold (Journey.heatColor). */
-.day[data-level="1"], .heat-cell[data-level="1"] { background: rgba(217, 184, 117, 0.24); }
-.day[data-level="2"], .heat-cell[data-level="2"] { background: rgba(217, 184, 117, 0.45); }
-.day[data-level="3"], .heat-cell[data-level="3"] { background: rgba(217, 184, 117, 0.7); }
-.day[data-level="4"], .heat-cell[data-level="4"] { background: rgba(217, 184, 117, 0.95); }
+.day[data-level="1"], .year-day[data-level="1"], .heat-cell[data-level="1"] { background: rgba(217, 184, 117, 0.24); }
+.day[data-level="2"], .year-day[data-level="2"], .heat-cell[data-level="2"] { background: rgba(217, 184, 117, 0.45); }
+.day[data-level="3"], .year-day[data-level="3"], .heat-cell[data-level="3"] { background: rgba(217, 184, 117, 0.7); }
+.day[data-level="4"], .year-day[data-level="4"], .heat-cell[data-level="4"] { background: rgba(217, 184, 117, 0.95); }
 .day[data-level="3"], .day[data-level="4"] { color: var(--bg); }
 .day[data-level="3"] .day-time,
 .day[data-level="4"] .day-time { color: rgba(7, 10, 21, 0.85); }
@@ -1651,6 +1670,25 @@ button { cursor: pointer; }
 .day.is-blank { visibility: hidden; }
 
 .card-rule { height: 0.7px; background: rgba(217, 184, 117, 0.14); }
+
+/* The year at a glance (YearGrid): twelve months, four across, their days shaded as the month's are. As tall as the
+   month's days and their names, less what the switch below takes beyond the line it replaces. */
+.year { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 10px 14px; height: 269px; }
+.year-month { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.year-month:hover:not(:disabled) { color: var(--gold); }
+.year-month:focus-visible { outline: 1px solid var(--gold); outline-offset: 4px; }
+.year-month:disabled { opacity: 0.5; cursor: default; }
+.year-month.is-current { color: var(--ivory); }
+.year-head { display: flex; justify-content: space-between; gap: 2px; font-size: 10px; font-weight: 500; line-height: 13px; white-space: nowrap; }
+.year-month.is-current .year-head > :first-child { font-weight: 600; }
+.year-figure { color: rgba(245, 237, 217, 0.75); font-size: 9px; font-variant-numeric: tabular-nums; }
+.year[data-measure="cycles"] .year-figure { color: var(--cycles); }
+.year-days { display: grid; flex: 1; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 2px; }
+.year-day { border-radius: 2px; background: rgba(245, 237, 217, 0.045); }
+.year-day.is-future { background: rgba(245, 237, 217, 0.02); }
+.year-day.is-today { box-shadow: 0 0 0 1px var(--gold); }
+.year-day.is-selected { box-shadow: 0 0 0 1.2px var(--ivory); }
+.year-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .day-detail {
   display: flex;
@@ -1676,49 +1714,119 @@ button { cursor: pointer; }
 .trend-headline .icon { width: 19px; height: 19px; color: var(--gold); stroke-width: 1.3; }
 .card-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
 
-.trend-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; }
+/* Personal bests: four in a row, two by two when it's narrow. */
+.bests { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 22px; margin: 0; }
+.bests > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bests dt { overflow: hidden; color: var(--muted); font-size: 9px; font-weight: 500; letter-spacing: 1.4px; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.bests dd { margin: 0; }
+.best-value { font-family: var(--rounded); font-size: 24px; font-weight: 300; line-height: 1.15; }
+.best-detail { color: var(--muted); font-size: 12px; line-height: 1.4; }
+@container bests (max-width: 699px) { .bests { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-/* Time or cycles, for the headline and all three charts. */
-.measure-switch { display: inline-flex; flex: none; gap: 2px; padding: 2px; border: 0.7px solid rgba(245, 237, 217, 0.14); border-radius: 999px; }
-.measure-switch button { padding: 4px 11px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 11px; font-weight: 500; line-height: 1.3; cursor: pointer; }
-.measure-switch button[aria-pressed="true"] { background: rgba(217, 184, 117, 0.14); color: var(--gold); }
-.measure-switch button:hover:not([aria-pressed="true"]) { color: var(--ivory); }
-.measure-switch button:focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
+/* What the trend shows: a switch, and a drop-down like setup's. On a phone each has its own row, as the other
+   cards' switches do. */
+.trend-head .mode-select select { font-size: 12px; }
+@container trend (max-width: 599px) {
+  .trend-head { flex-wrap: wrap; row-gap: 10px; }
+  .trend-head .eyebrow, .trend-head .view-switch, .trend-head .mode-select { flex: 1 0 100%; }
+  .trend-head .view-switch button { flex: 1 1 auto; }
+  .trend-head .mode-select select { width: 100%; }
+}
+@container steps (max-width: 399px) {
+  .steps-card .card-head { flex-wrap: wrap; row-gap: 10px; }
+  .steps-card .card-head > * { flex: 1 0 100%; }
+  .steps-card .view-switch button { flex: 1 1 auto; }
+}
+@container rhythm (max-width: 399px) {
+  .rhythm-card .card-head { flex-wrap: wrap; row-gap: 10px; }
+  .rhythm-card .card-head > * { flex: 1 0 100%; }
+  .rhythm-card .view-switch button { flex: 1 1 auto; }
+}
 
-/* Each of the last 30 days, 12 weeks and 12 months: one above another, side by side when the card is wide. */
-.trend-charts { display: flex; flex-direction: column; gap: 24px; padding-top: 10px; }
-.trend-series { container: series / inline-size; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.trend-series-title { color: var(--muted); font-size: 9px; font-weight: 500; letter-spacing: 1.4px; text-transform: uppercase; }
-.trend-plot { display: flex; flex-direction: column; gap: 6px; }
-.trend-chart { display: flex; align-items: flex-end; gap: 7px; height: 88px; }
-.trend-series[data-scale="days"] .trend-chart { gap: 3px; }
-.trend-bar { flex: 1; min-width: 0; border-radius: 3px; background: rgba(217, 184, 117, 0.88); }
-.trend-series[data-scale="days"] .trend-bar { border-radius: 2px; }
-.trend-bar.is-current { background: rgba(217, 184, 117, 0.5); }
-.trend-bar.is-empty { background: rgba(245, 237, 217, 0.07); }
+/* The trend line's key: a short piece of it, before what it says. */
+.trend-note { display: flex; gap: 9px; }
+.trend-key { flex: none; width: 18px; height: 2px; margin-top: calc(0.75em - 1px); border-radius: 1px; background: var(--ivory); }
+/* What a running total's lines are: this month's and last month's. */
+.trend-names { display: flex; gap: 16px; margin: 0; padding: 0; list-style: none; color: rgba(245, 237, 217, 0.86); font-size: 12px; }
+.trend-names li { display: flex; align-items: center; gap: 7px; }
+.trend-names li::before { content: ""; width: 18px; height: 2px; border-radius: 1px; background: var(--gold); }
+.trend-names li + li::before { background: var(--before); }
 
-/* The total, the average, the best period and the periods practiced: two by two, in a row when there's room. */
-.trend-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 2px 0 0; }
+/* The chart, and its numbers beside it when there's room, or under it. */
+.trend-body { display: flex; flex-direction: column; gap: 18px; padding-top: 14px; }
+.trend-plot { container: plot / inline-size; flex: 1; min-width: 0; }
+.trend-chart { position: relative; display: flex; align-items: flex-end; height: 156px; border-bottom: 0.7px solid rgba(245, 237, 217, 0.14); }
+.trend-slot { display: flex; flex: 1 1 0; align-items: flex-end; justify-content: center; min-width: 0; height: 100%; }
+.trend-bar { width: min(62%, 36px); border-radius: 4px 4px 0 0; background: rgba(217, 184, 117, 0.8); }
+.trend-slot:hover .trend-bar { background: var(--gold); }
+.trend-slot.is-current .trend-bar { background: rgba(217, 184, 117, 0.45); }
+.trend-slot.is-current:hover .trend-bar { background: rgba(217, 184, 117, 0.62); }
+
+/* Drawn in hundredths of the chart, so it stretches with it, while its thickness stays the same. */
+.chart-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.chart-lines path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.trend-line-edge { stroke: rgba(16, 20, 31, 0.9); }
+.chart-lines .trend-line-edge { stroke-width: 5.5px; }
+.trend-line-stroke { stroke: var(--ivory); }
+.trend-now,
+.running-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--ivory); box-shadow: 0 0 0 2px var(--panel); pointer-events: none; }
+
+/* A running total: this month's line over a wash of its gold, last month's in gray behind, round amounts ruled
+   across, and the day under the pointer marked. */
+.running-now { stroke: var(--gold); }
+.running-before { stroke: var(--before); }
+.chart-lines .running-area { fill: rgba(217, 184, 117, 0.12); stroke: none; }
+.running-dot { background: var(--gold); }
+.running-dot.is-before { background: var(--before); }
+.trend-rule { position: absolute; right: 0; left: 0; height: 0.7px; background: rgba(245, 237, 217, 0.08); pointer-events: none; }
+.trend-rule span { position: absolute; bottom: 2px; left: 0; color: var(--muted); font-size: 9.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trend-slot.is-place:hover { background: linear-gradient(rgba(245, 237, 217, 0.28), rgba(245, 237, 217, 0.28)) center / 1px 100% no-repeat; }
+
+/* Under each place its date, on two lines, or on one with room (fitTicks); then what it comes to. */
+.trend-ticks { display: flex; padding-top: 8px; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.trend-tick { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; gap: 3px; min-width: 0; white-space: nowrap; }
+.trend-date { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-size: 10.5px; }
+.trend-sub { min-height: 1.25em; font-size: 9.5px; }
+.trend-sub:empty { min-height: 0; }
+.trend-tick.is-current .trend-main { color: var(--ivory); font-weight: 600; }
+.trend-tick.is-left-out .trend-date { display: none; }
+.trend-figure { min-height: 1.25em; color: rgba(245, 237, 217, 0.88); font-size: 11px; font-weight: 500; }
+.trend-ticks.is-inline .trend-date { flex-direction: row; gap: 0.3em; }
+.trend-ticks.is-inline .trend-sub { font-size: inherit; }
+.trend-ticks.is-inline .is-current .trend-sub { color: var(--ivory); font-weight: 600; }
+.trend-ticks.is-tight .trend-figure { display: none; }
+@container plot (max-width: 479px) { .trend-date { font-size: 10px; } }
+
+/* The total, the average, the best period and the periods practiced; for the pace, its average and extremes. */
+.trend-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; margin: 0; }
 .trend-stats > div { min-width: 0; }
 .trend-stats dt { overflow: hidden; color: var(--muted); font-size: 8.5px; font-weight: 500; letter-spacing: 1.1px; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
-.trend-stats dd { margin: 3px 0 0; overflow: hidden; font-family: var(--rounded); font-size: 14px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-
-@container series (min-width: 520px) {
-  .trend-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.trend-stats dd { margin: 3px 0 0; overflow: hidden; font-family: var(--rounded); font-size: 15px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+@container trend (min-width: 520px) { .trend-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container trend (min-width: 760px) {
+  .trend-body { flex-direction: row; align-items: center; gap: 44px; }
+  .trend-stats { flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 264px; }
 }
 
-@container trend (min-width: 960px) {
-  .trend-charts { flex-direction: row; gap: 32px; }
-  .trend-series { flex: 1 1 0; }
-}
-
-.trend-labels {
-  display: flex;
-  justify-content: space-between;
-  color: var(--muted);
-  font-size: 9px;
-  font-weight: 500;
-}
+/* Where the time goes: each step's name, its bar against the longest, its average in a cycle and its share. */
+.step-times { display: flex; flex: 1; flex-direction: column; min-height: 150px; margin: 0; padding: 0; list-style: none; }
+.step-times li { display: grid; flex: 1; grid-template-columns: 18px 124px minmax(0, 1fr) 50px 34px; align-items: center; gap: 12px; min-height: 26px; }
+.step-number { color: rgba(217, 184, 117, 0.85); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.step-title { overflow: hidden; font-size: 15px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.step-bar { display: block; height: 10px; border-radius: 0 4px 4px 0; background: rgba(217, 184, 117, 0.8); }
+/* Over time, a line in place of each bar, with a dot for each day, week or month, and the dates under them all. */
+.step-times.is-over-time li, .step-dates { grid-template-columns: 18px 124px minmax(0, 1fr) 50px 40px; }
+.is-over-time .step-track { align-self: stretch; position: relative; }
+.step-line { position: absolute; inset: 4px 0; display: flex; max-height: 30px; margin: auto 0; }
+.step-slot { flex: 1; }
+.step-stroke { stroke: rgba(217, 184, 117, 0.8); }
+.step-dot { position: absolute; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 1px var(--panel); pointer-events: none; }
+.step-dot.is-now { width: 8px; height: 8px; margin: -4px 0 0 -4px; box-shadow: 0 0 0 2px var(--panel); }
+.step-dates { display: grid; gap: 12px; margin-top: -10px; }
+.step-dates .trend-ticks { grid-column: 3; padding-top: 0; }
+.step-average { font-family: var(--rounded); font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; }
+.step-share { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.card-source { color: var(--muted); font-size: 11px; }
 
 /* The hours of the week beside their notes when the card is wide enough, above them when it isn't. */
 .rhythm { display: flex; align-items: flex-start; gap: 22px; }
@@ -1749,6 +1857,16 @@ button { cursor: pointer; }
   background: rgba(217, 184, 117, 0.8);
 }
 
+/* How long sittings run in each part of the day: its name and hours, a bar for the average, and how many. */
+.sittings { display: flex; flex: 1; flex-direction: column; gap: 12px; }
+.sitting-rows { display: flex; flex: 1; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.sitting-rows li { display: grid; flex: 1; grid-template-columns: 92px minmax(0, 1fr) 72px 62px; align-items: center; gap: 12px; min-height: 36px; }
+.sitting-name { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; line-height: 1.2; white-space: nowrap; }
+.sitting-hours { color: var(--muted); font-size: 10px; }
+.sitting-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.sitting-rows .step-average { white-space: nowrap; }
+.sitting-rows .is-empty .step-average { color: var(--muted); }
+
 @container rhythm (max-width: 799px) {
   .rhythm { flex-direction: column; gap: 14px; }
   .heat-map { flex: none; width: 100%; max-width: none; }
@@ -1771,10 +1889,16 @@ button { cursor: pointer; }
   .calendar-card, .trend-card { gap: 10px; }
   .card-title { font-size: 19px; }
   .day { height: 38px; }
+  .year { gap: 8px 12px; height: 255px; }
   .trend-headline { font-size: 22px; }
-  .trend-chart { gap: 5px; height: 76px; }
-  .trend-series[data-scale="days"] .trend-chart { gap: 2px; }
-  .trend-stats dd { font-size: 13px; }
+  .bests-card { gap: 12px; }
+  .bests { column-gap: 16px; }
+  .bests > div { gap: 5px; }
+  .best-value { font-size: 20px; }
+  .trend-chart { height: 132px; }
+  .trend-body { column-gap: 32px; }
+  .trend-stats { row-gap: 12px; }
+  .trend-stats dd { font-size: 14px; }
   .heat-cell { height: 13px; }
   .heat-label { line-height: 13px; }
 }
@@ -1792,17 +1916,29 @@ button { cursor: pointer; }
   .calendar-card, .trend-card { gap: 10px; }
   .card-title { font-size: 19px; }
   .day { height: 38px; }
+  .year { gap: 8px 12px; height: 255px; }
   .trend-headline { font-size: 22px; }
-  .trend-chart { gap: 5px; height: 76px; }
-  .trend-series[data-scale="days"] .trend-chart { gap: 2px; }
-  .trend-stats dd { font-size: 13px; }
+  .bests-card { gap: 12px; }
+  .bests { column-gap: 16px; }
+  .bests > div { gap: 5px; }
+  .best-value { font-size: 20px; }
+  .trend-chart { height: 132px; }
+  .trend-body { column-gap: 32px; }
+  .trend-stats { row-gap: 12px; }
+  .trend-stats dd { font-size: 14px; }
   .heat-cell { height: 13px; }
   .heat-label { line-height: 13px; }
+
+  .patterns, .habits { gap: 14px; }
 
   .journey-grid {
     grid-template-columns: 370px minmax(0, 1fr);
     gap: 14px;
   }
+}
+
+@container journey (max-width: 899px) {
+  .habits { grid-template-columns: minmax(0, 1fr); }
 }
 
 @container journey (max-width: 759px) {
@@ -1820,11 +1956,14 @@ button { cursor: pointer; }
   .heat-cell { height: 11px; border-radius: 2px; }
   .heat-label { line-height: 11px; }
   .heat-mark { font-size: 8px; }
-  .trend-chart { gap: 4px; }
-  .trend-series[data-scale="days"] .trend-chart { gap: 2px; }
 }
 
 @container journey (max-width: 479px) {
+  .step-times li { grid-template-columns: 18px 108px minmax(0, 1fr) 40px 30px; gap: 8px; }
+  .step-times.is-over-time li, .step-dates { grid-template-columns: 16px 100px minmax(0, 1fr) 32px 38px; gap: 6px; }
+  .sitting-rows li { grid-template-columns: 86px minmax(0, 1fr) 62px 58px; gap: 8px; }
+  .year { gap: 10px; }
+  .step-title { font-size: 14px; }
   .day { height: 50px; }
   .journey-top { flex-wrap: wrap; }
   .backup { margin-left: auto; }

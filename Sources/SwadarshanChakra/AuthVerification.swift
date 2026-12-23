@@ -56,6 +56,14 @@ func verifyAccountIntegration() async throws {
     try check(query.first { $0.name == "code_challenge" }?.value == expected, "PKCE S256")
     try check(query.first { $0.name == "nonce" }?.value == grant.nonce, "OIDC nonce")
     try check(grant.redirect.hasPrefix("http://127.0.0.1:"), "loopback-only redirect")
+    // In the menu bar alone, every two minutes; in front, every thirty seconds; never with the Mac locked or
+    // offline. A sync that failed is tried again soon, three times, and then at the usual pace.
+    func due(_ seconds: Int?, front: Bool = false, away: Bool = false, online: Bool = true, failures: Int = 0) -> Bool {
+        AccountController.isDue(front: front, away: away, online: online, waited: seconds.map { .seconds($0) }, failures: failures)
+    }
+    try check(due(nil) && !due(90) && due(118) && due(28, front: true) && !due(8, front: true), "how often the cloud is asked")
+    try check(!due(nil, away: true) && !due(600, away: true) && !due(600, online: false), "nothing is asked while away or offline")
+    try check((1...3).allSatisfy { due(28, failures: $0) } && !due(28, failures: 4) && due(118, failures: 4), "failed syncs are retried, and not for ever")
     print("\(checks) packaged auth checks passed.")
 }
 
@@ -84,11 +92,62 @@ func verifyFirestoreIntegration() async throws {
     guard stale.deleted, stale.writerRevision == tombstone.writerRevision else { throw AccountError.message("A stale native write restored a discarded cycle.") }
     let changed = try await cloud.changes(since: read.timestamp)
     guard changed.operations.first?.deleted == true else { throw AccountError.message("Incremental native sync missed the rewind.") }
+    try await verifyBackgroundSync(auth: auth, config: config, cloud: cloud)
     try await cloud.markDeleted()
     var forbidden = tombstone; forbidden.writerRevision += 1
     do { _ = try await cloud.upload(forbidden); throw AccountError.message("A deleted account accepted an upload.") }
     catch AccountError.http(403) { }
     try await cloud.erasePractices()
     guard try await cloud.changes(since: nil).operations.isEmpty else { throw AccountError.message("Cloud deletion did not finish.") }
-    print("Native Firestore round trip, incremental sync, stale write, tombstone and deletion checks passed.")
+    print("Native Firestore round trip, incremental sync, background sync, stale write, tombstone and deletion checks passed.")
+}
+
+/// Practice on another device, with this Mac's window closed: the number in the menu bar keeps up by itself.
+/// The account's file is in a temporary folder and its cloud is the emulator.
+@MainActor
+private func verifyBackgroundSync(auth: GoogleBrowserAuth, config: AuthConfiguration, cloud: FirestoreHistory) async throws {
+    func check(_ condition: Bool, _ label: String) throws {
+        if !condition { throw AccountError.message("Background sync check failed: \(label)") }
+    }
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chakra-background-\(UUID().uuidString)")
+    let suite = "com.swadarshan.chakra.background-check"
+    defer { try? FileManager.default.removeItem(at: folder); UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let model = SessionModel(defaults: UserDefaults(suiteName: suite)!, automaticTicks: false)
+    let account = AccountController(model: model, guestStore: .memory(), config: config, auth: auth,
+                                    endpoint: "http://127.0.0.1:8080", accountsFolder: folder)
+    func wait(_ label: String, until condition: () -> Bool) async throws {
+        for _ in 0..<100 where !condition() { try await Task.sleep(nanoseconds: 50_000_000) }
+        try check(condition(), label)
+    }
+    let tablet = UUID().uuidString
+    func practiceOnTablet(cycles: Int) async throws {
+        let record = PracticeRecord(id: UUID().uuidString, start: PracticeTime(Date())!, seconds: cycles * 300, cycles: cycles,
+                                    planned: cycles, timing: .freestyle, steps: nil, device: "web")!
+        var history = AccountHistory(uid: cloud.uid)
+        try history.change(to: PracticeHistory([record]), installation: tablet)
+        for operation in history.pending.values { _ = try await cloud.upload(operation) }
+    }
+    func file() throws -> Date? {
+        let url = folder.appendingPathComponent(PracticeOperation.key(cloud.uid) + ".json")
+        return try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
+    }
+    try await wait("signed in and synced") { account.receivedServer }
+    try check(model.cyclesToday == 0 && !model.windowVisible, "nothing practiced yet, and no window")
+    try await practiceOnTablet(cycles: 3)
+    await account.tick()
+    try check(model.cyclesToday == 0, "it was asked a moment ago")
+    await account.tick(now: .now.advanced(by: .seconds(120)))
+    try check(model.cyclesToday == 3, "two minutes later the number has caught up: \(model.cyclesToday)")
+    // Nothing new: nothing is written, counted or drawn again.
+    let written = try file()
+    try await Task.sleep(nanoseconds: 20_000_000)
+    await account.tick(now: .now.advanced(by: .seconds(120)))
+    try check(try written != nil && file() == written && account.status == "Synced", "a sync with nothing new leaves the file alone")
+    // Locked, it waits; unlocked, it asks at once.
+    account.away = true
+    try await practiceOnTablet(cycles: 2)
+    await account.tick(now: .now.advanced(by: .seconds(3600)))
+    try check(model.cyclesToday == 3, "nothing is asked while the Mac is locked")
+    account.away = false
+    try await wait("back at the Mac, the number has caught up") { model.cyclesToday == 5 }
 }

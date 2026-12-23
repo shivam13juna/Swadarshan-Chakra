@@ -1,5 +1,33 @@
 # Implementation verification
 
+One trend chart with a trend line, running totals, a year at a glance, and a menu bar that keeps up (23 December 2026, 1.8.5/build 17). The three trend charts are now one: a drop-down picks the last 7 days (where it opens), 30 days, 7 or 12 weeks, or 7 or 12 months, and a switch picks Time, Cycles, or Time per cycle. Every bar has its date under it, and, but for thirty days, what it comes to. A trend line crosses the bars, and the headline and sentence read from it.
+
+- **The trend line** is a running average of each day's practice in which a day counts half as much as one four days later (three weeks for the weekly charts, three months for the monthly ones), scaled to the bar's length.
+  - The day, week, or month under way counts at the pace it's going, and a day without practice yet doesn't lower the line until it's over.
+  - The headline compares the line now with where it stood as the chart began; within a twentieth is Steady.
+- **Running totals,** in the same drop-down, in time or in cycles.
+  - **This month and last:** this month's total day by day over last month's, and how far ahead it is of the same day. Today counts once there's a practice in it.
+  - **Lifetime:** everything since the first practice, in one line. Its dates are days, weeks, months, quarters, or years, whichever makes no more than fourteen.
+- **The calendar's year:** a switch turns the calendar to twelve months, each day shaded by its time or its cycles, with what each month comes to. A click opens a month.
+- **New cards:** Personal bests (longest sitting, most in a sitting, best week, longest streak) and Where your time goes (each step's average time in a cycle and its share, over 30 days), the latter beside When you practice. Each of the two at the bottom has a second view:
+  - **Over time:** a line for each step since the first practice, its average now, and how much that has changed.
+  - **How long:** the average sitting in each part of the day, over twelve weeks. A part of the day is compared once it has three sittings.
+- **Weeks begin on Monday** on every device, whatever its region says.
+- **The menu bar's number** keeps up with other devices while the window is closed: on wake, unlock, and network return, on a click, and every two minutes with the screen on. A sync that finds nothing new writes and redraws nothing. A window left open past midnight now turns to the new day by itself, signed in or not.
+
+Checks:
+
+- **`./scripts/check.sh`:** 82 Swift checks (1,397 assertions), 38 web engine checks, 26 web history checks, and 6 sync/storage tests. The Swift and web checks assert the same bars, dates, words, trend-line values, and running totals on the shared fixture, whose sums were worked out by hand. The trend line is also worked out the long way, as a plain weighted sum over every day, and matches.
+- **Swift against JavaScript:** every number and sentence of the statistics, about a million in all, for 1,500 random histories of one day to eleven years, and the shared fixtures as read on four days. All the same.
+- **Browser:** 136 practice UI checks at 1440×900 and 390×844, in a browser whose region starts weeks on Sunday; and 15 account checks against the emulators.
+- **Packaged Mac app:** 77 history checks, three of them new, two for midnight and one for the new totals; 15 sign-in checks, three of them new, for when a sync is due; the live timer verification.
+- **The Mac's new switches and drop-down,** with synthetic clicks in a debug build: the year, opening a month from it, its shading, each card's second view, and both running totals chosen from the menu.
+- **Firebase emulators:** 7 rule checks, and the packaged app's sync with a second device. With no window, the number stayed at 0 a moment after a sync, read 3 at the two-minute check, stayed put while the Mac was locked, and read 5 on unlocking.
+- **Timers with no window:** a test app with no window and the same 30-second timer ran 30 to 35 seconds apart throughout, on mains power, so App Nap doesn't hold the checks back.
+- **Native previews:** all 69 rendered, two of them new, for the other views. The whole-history captures (1024, 1440, and 1920 wide) were compared with the website at 1440 and 1024, and on phones 390 and 360 wide. The new views were also looked at with histories of one day, nine days, forty days, and three years, and in Safari's engine at an iPad's sizes, upright and on its side.
+
+Not verified: a real practice on an iPad reaching the menu bar through the production account, and the new history on the Android emulator (the emulators were in use; the website's phone layout was checked instead). The practice history files were not touched.
+
 History step by step, a clearer trend, and the APK in releases (23 December 2026, also 1.8.4/build 16, the same unpublished version). Each practice now keeps every complete cycle's five step times (`cycleSteps`, flat, five numbers a cycle). Expanding a past session on the Mac, the website, and Android shows the completion screen's Step by step table: a row per cycle, then all together. Practices kept before keep only that last row. Under "Your practice patterns", the trend says what it counts (Time practiced or Cycles completed, switched at its top right) and compares like with like ("18 hr 15 min practiced in the last 4 weeks, up 24% from 14 hr 45 min in the 4 weeks before"). Three charts follow, always shown: each of the last 30 days, 12 weeks, and 12 months, each with its total, its average, its best, and the periods practiced. Averages and counts start from the first practice when that falls inside a chart. The Firestore rules accept the new optional field (length `cycles × 5`, never on manual entries). Before any app sent the field, they were checked in the emulator and deployed to `swadarshan-chakra`. The release workflow now also builds, signs, and attaches the Android APK; the signing key is in two repository secrets.
 
 Checks:

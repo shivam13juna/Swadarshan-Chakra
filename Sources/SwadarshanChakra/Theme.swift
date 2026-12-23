@@ -12,6 +12,8 @@ enum Palette {
     /// blue on a day of full gold.
     static let cycles = Color(red: 0.58, green: 0.77, blue: 1)
     static let cyclesOnGold = Color(red: 0.11, green: 0.24, blue: 0.48)
+    /// Last month's line, behind this month's gold.
+    static let before = Color(red: 0.49, green: 0.53, blue: 0.61)
 
     static func hindi(_ size: CGFloat) -> Font {
         // macOS supplies the font and its Devanagari shaping; no third-party font is bundled.

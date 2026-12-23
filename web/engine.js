@@ -136,6 +136,13 @@ export const TimeText = {
     return clock(Math.floor(Math.max(0, seconds) + 0.001));
   },
 
+  /// elapsed() without the leading zero of the minutes ("1:05", "0:38"), so numbers stay clear of each
+  /// other in the narrow columns of a table and under a chart's bars.
+  brief(seconds) {
+    const text = TimeText.elapsed(seconds);
+    return text.length === 5 && text.startsWith("0") ? text.slice(1) : text;
+  },
+
   duration(seconds) {
     const whole = Math.trunc(Math.max(0, seconds));
     if (whole < 60) return `${whole} sec`;

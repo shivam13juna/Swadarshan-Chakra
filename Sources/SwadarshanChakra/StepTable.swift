@@ -75,13 +75,6 @@ struct TableParts {
         }
         .accessibilityElement(children: .ignore)
     }
-
-    /// Like the practiced time, without the leading zero of the minutes ("1:05", "0:38"), so the
-    /// numbers stay clear of each other in narrow columns.
-    static func clock(_ seconds: TimeInterval) -> String {
-        let text = TimeText.elapsed(seconds)
-        return text.count == 5 && text.hasPrefix("0") ? String(text.dropFirst()) : text
-    }
 }
 
 /// Step by step: for each cycle, the time practiced in each step, its average per step, and its total;
@@ -145,7 +138,7 @@ struct StepTable: View {
     /// Each step's time, then the average per step and the total.
     private static func values(_ seconds: [TimeInterval], steps: Int) -> [String] {
         let total = seconds.reduce(0, +)
-        return seconds.map(TableParts.clock) + [TableParts.clock(total / Double(steps)), TableParts.clock(total)]
+        return seconds.map(TimeText.brief) + [TimeText.brief(total / Double(steps)), TimeText.brief(total)]
     }
 
     private static func spoken(_ name: String, _ seconds: [TimeInterval], steps: Int) -> String {

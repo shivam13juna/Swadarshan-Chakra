@@ -147,7 +147,7 @@ try {
 
   const hidden = p => p.evaluate("document.querySelector('#app').classList.contains('practice-ui-hidden')");
   const toggle = p => p.key('s', 'KeyS', 83);
-  for (const mode of ['perStep', 'total', 'freestyle']) {
+  const modes = async mode => {
     const p = await page();
     await toggle(p);
     check(!await hidden(p), mode + ': S leaves setup visible');
@@ -200,8 +200,8 @@ try {
     check(await phase(p) === 'complete' && !await hidden(p) && saved.length === 2 && saved.every(r => r.cycles === 1), mode + ': hidden UI preserves completed cycles before and after restarting');
     check(saved.every(r => Array.isArray(r.cycleSteps) && r.cycleSteps.length === 5 && r.cycleSteps.every(Number.isInteger)), mode + ': each cycle\'s step times are kept, five a cycle');
     await p.close();
-  }
-  for (const [width,height] of [[1024,640],[390,844],[844,390]]) {
+  };
+  const hints = async ([width, height]) => {
     const p = await page(width,height); await p.begin('freestyle'); await space(p);
     await p.screenshot('visible-'+width);
     check(await p.evaluate("(()=>{const r=document.querySelector('#stage .practice-ui-hint').getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight;})()"), 'S hint fits '+width);
@@ -210,9 +210,9 @@ try {
     await esc(p); await p.screenshot('paused-'+width);
     check(!await hidden(p), 'pause controls return at '+width);
     await p.close();
-  }
+  };
   // The screen stays on from Begin until the practice ends, paused or not, while the page is in front.
-  {
+  const wakeLock = async () => {
     const p = await page();
     const held = () => p.evaluate('window.__wake.held');
     const setHidden = hidden => p.evaluate(`Object.defineProperty(document, 'hidden', {configurable: true, get: () => ${hidden}}); document.dispatchEvent(new Event('visibilitychange'))`);
@@ -243,10 +243,10 @@ try {
     await esc(p); await action(p, 'end'); await click(p, '#confirm-button');
     check(await phase(p) === 'ready' && await held() === 0, 'wake lock: let go when a practice is ended early');
     await p.close();
-  }
-  // History: a practice step by step, cycle by cycle; one kept before that, all its cycles together; and the
-  // trend's three charts, in time or in cycles.
-  for (const [width, height] of [[1440, 900], [390, 844]]) {
+  };
+  // History: a practice step by step, cycle by cycle; one kept before that, all its cycles together; the trend,
+  // over the days, weeks or months chosen, in time, cycles or time per cycle; and the bests and step times.
+  const pastPractices = async ([width, height]) => {
     const p = await page(width, height);
     const practices = [
       { id: 'older', start: '2026-11-16T06:00:00+05:30', seconds: 900, cycles: 3, planned: 3, timing: 'perStep', steps: [180, 180, 180, 180, 180], device: 'mac' },
@@ -268,22 +268,121 @@ try {
       `history ${width}: the table's columns stay apart`);
     if (width < 500) check(await p.evaluate("getComputedStyle(document.querySelector('#sessions-list details[open] .title-long')).display === 'none' && getComputedStyle(document.querySelector('#step-summary .title-long')).display !== 'none'"),
       'history 390: on a phone the last column is simply Total, the completion screen unchanged');
-    const trend = () => p.evaluate(`({ eyebrow: document.querySelector('#trend-eyebrow').textContent, detail: document.querySelector('#trend-detail').textContent,
-      titles: [...document.querySelectorAll('.trend-series-title')].map(t => t.textContent), bars: [...document.querySelectorAll('.trend-chart')].map(c => c.children.length),
-      days: [...document.querySelectorAll('.trend-series[data-scale="days"] .trend-stats dd')].map(d => d.textContent),
-      pressed: [...document.querySelectorAll('[data-action="trend-measure"]')].map(b => b.getAttribute('aria-pressed')) })`);
-    const time = await trend();
-    check(time.eyebrow === 'Trend · time practiced' && time.titles.join('|') === 'Each day · last 30 days|Each week · last 12 weeks|Each month · last 12 months'
-      && time.bars.join() === '30,12,12' && time.days.join('|') === '23 min|8 min|15 min|2 of 3' && time.pressed.join() === 'true,false',
-      `history ${width}: the trend says what it counts, by day, week and month (${JSON.stringify(time)})`);
-    await click(p, '[data-action="trend-measure"][data-measure="cycles"]');
+    const trend = () => p.evaluate(`(() => { const chart = document.querySelector('#trend-chart').getBoundingClientRect();
+      const now = document.querySelector('.trend-now')?.getBoundingClientRect();
+      return { eyebrow: document.querySelector('#trend-eyebrow').textContent, title: document.querySelector('#trend-title').textContent,
+        detail: document.querySelector('#trend-detail').textContent, span: document.querySelector('#trend-span').value,
+        bars: document.querySelectorAll('.trend-slot').length, ticks: [...document.querySelectorAll('.trend-tick')].map(t => t.innerText.replace(/\\s+/g, ' ').trim()),
+        numbers: [...document.querySelectorAll('#trend-stats dd')].map(d => d.textContent), line: document.querySelectorAll('#trend-chart .chart-lines path').length,
+        now: now && now.right <= chart.right + 6 && now.top >= chart.top - 6 && now.bottom <= chart.bottom + 6,
+        pressed: [...document.querySelectorAll('#trend-measure button')].map(b => b.getAttribute('aria-pressed')) }; })()`);
+    const show = span => p.evaluate(`(() => { const s = document.querySelector('#trend-span'); s.value = ${JSON.stringify(span)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const week = await trend();
+    check(week.eyebrow === 'Trend · time practiced' && week.span === '7-days' && week.bars === 7 && week.ticks.join('|') === 'Thu 12 Nov|Fri 13 Nov|Sat 14 Nov|Sun 15 Nov|Mon 16 Nov 15m|Tue 17 Nov|Today 18 Nov 8m'
+      && week.numbers.join('|') === '23 min|8 min|15 min|2 of 3' && week.pressed.join() === 'true,false,false',
+      `history ${width}: the trend opens on the last 7 days, every bar dated (${JSON.stringify(week)})`);
+    check(week.title === 'Beginning' && week.detail === '7 min a day so far. Keep going, and your trend will show here.' && week.line === 2 && week.now === true,
+      `history ${width}: its trend line starts with the first practice (${JSON.stringify(week)})`);
+    await click(p, '#trend-measure [data-value="cycles"]');
     const cycles = await trend();
-    check(cycles.eyebrow === 'Trend · cycles completed' && cycles.days.join('|') === '5 cycles|1.7 cycles|3 cycles|2 of 3' && cycles.pressed.join() === 'false,true'
-      && cycles.detail === '5 cycles completed in the last 4 weeks, and none in the 4 weeks before. Keep going, and your trend will show here.',
+    check(cycles.eyebrow === 'Trend · cycles completed' && cycles.numbers.join('|') === '5 cycles|1.7 cycles|3 cycles|2 of 3' && cycles.pressed.join() === 'false,true,false',
       `history ${width}: the trend counts cycles instead (${JSON.stringify(cycles)})`);
-    if (width < 500) check(await p.evaluate("document.querySelector('#trend').getBoundingClientRect().right <= innerWidth"), 'history 390: the trend card fits a phone');
+    // This browser's region begins its weeks on Sundays; the history begins them on Mondays all the same.
+    const spans = [];
+    for (const span of ['30-days', '7-weeks', '12-weeks', '7-months', '12-months']) { await show(span); const now = await trend(); spans.push(`${now.bars} ${now.ticks.at(-1)}`); }
+    check(spans.join('|') === `30 18|7 16 Nov 5|12 16 Nov${width < 500 ? '' : ' 5'}|7 Nov 5|12 Nov${width < 500 ? '' : ' 5'}`, `history ${width}: the drop-down shows days, weeks or months (${spans.join('|')})`);
+    await click(p, '#trend-measure [data-value="pace"]'); await show('7-days');
+    const pace = await trend();
+    check(pace.eyebrow === 'Trend · time per cycle' && pace.numbers.join('|') === '4:38|4:06|5:00|4:06' && pace.ticks[4] === 'Mon 16 Nov 5:00' && pace.pressed.join() === 'false,false,true',
+      `history ${width}: the trend shows the time per cycle (${JSON.stringify(pace)})`);
+    check(await p.evaluate("new Intl.Locale(navigator.language).getWeekInfo().firstDay === 7 && document.querySelector('#calendar-weekdays').firstElementChild.textContent === 'Mon' && document.querySelector('.heat-label').textContent === 'Mon'"),
+      `history ${width}: weeks begin on Monday, whatever the browser's region`);
+    const rest = await p.evaluate(`({ bests: [...document.querySelectorAll('#bests-list > div')].map(d => [...d.children].map(c => c.textContent).join(' ')), note: document.querySelector('#step-times-note').textContent,
+      steps: [...document.querySelectorAll('#step-times-list li')].map(li => li.querySelector('.step-average').textContent + ' ' + li.querySelector('.step-share').textContent), source: document.querySelector('#step-times-source').textContent,
+      widths: [...document.querySelectorAll('.step-bar')].map(b => b.getBoundingClientRect().width / b.parentElement.getBoundingClientRect().width), streak: document.querySelector('#history-streak').textContent })`);
+    check(rest.bests.join('|') === 'Longest sitting 15 min 16 Nov 2026 · 3 cycles|Most in a sitting 3 cycles 16 Nov 2026 · 15 min|Best week 23 min This week so far · 5 cycles|Longest streak 1 day Since 18 Nov 2026, and still going'
+      && rest.streak === 'Current streak: 1 day', `history ${width}: personal bests, each with when it was (${JSON.stringify(rest.bests)})`);
+    check(rest.steps.join('|') === '1:00 21%|0:56 20%|0:55 20%|0:58 21%|0:48 17%' && rest.note === 'A cycle takes 4:38 on average. Step 1 gets the most of it, step 5 the least.' && rest.source === 'Averages over 5 cycles.'
+      && Math.abs(rest.widths[0] - 1) < 0.01 && Math.abs(rest.widths[4] - 241 / 299) < 0.02, `history ${width}: where the time goes, step by step (${JSON.stringify(rest)})`);
+    check(await p.evaluate("[...document.querySelectorAll('.patterns .journey-card')].every(card => card.getBoundingClientRect().right <= innerWidth + 0.5) && document.documentElement.scrollWidth <= innerWidth"),
+      `history ${width}: every card fits the window`);
     await p.close();
-  }
+  };
+  // The history's other views, on the practices the core checks read: this month beside last month, and a lifetime;
+  // the year at a glance; each step's time over the whole practice; and how long sittings run by part of the day.
+  const fixture = await readFile('Tests/fixtures/history-v1.json', 'utf8');
+  const views = async ([width, height]) => {
+    const p = await page(width, height);
+    await p.evaluate(`localStorage.setItem('practiceHistory', ${JSON.stringify(fixture)}); location.reload()`);
+    await waitFor(p, "document.querySelector('#sessions-count')?.textContent.startsWith('5 of 19')");
+    const show = span => p.evaluate(`(() => { const s = document.querySelector('#trend-span'); s.value = ${JSON.stringify(span)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const trend = () => p.evaluate(`(() => { const chart = document.querySelector('#trend-chart').getBoundingClientRect();
+      const text = selector => [...document.querySelectorAll(selector)].filter(n => n.offsetParent).map(n => n.innerText.replace(/\\s+/g, ' ').trim());
+      const dates = [...document.querySelectorAll('#trend-ticks .trend-date')].filter(n => n.offsetParent).map(n => n.getBoundingClientRect());
+      return { eyebrow: document.querySelector('#trend-eyebrow').textContent, title: document.querySelector('#trend-title').textContent, detail: document.querySelector('#trend-detail').textContent,
+        numbers: text('#trend-stats dd').join('|'), names: text('#trend-names li').join('|'), measures: text('#trend-measure button').join('|'), pressed: text('#trend-measure [aria-pressed="true"]').join('|'),
+        dates: text('#trend-ticks .trend-date').join('|'), rules: text('.trend-rule').join('|'), lines: document.querySelectorAll('.running-now, .running-before').length, bars: document.querySelectorAll('.trend-bar').length,
+        apart: dates.every((r, i) => i === 0 || r.left > dates[i - 1].right), ends: [...document.querySelectorAll('.running-dot')].every(d => { const r = d.getBoundingClientRect(); return r.left >= chart.left - 5 && r.right <= chart.right + 5 && r.top >= chart.top - 5 && r.bottom <= chart.bottom + 5; }) }; })()`);
+    const groups = await p.evaluate("[...document.querySelectorAll('#trend-span optgroup')].map(g => g.label + ': ' + [...g.children].map(o => o.textContent).join(', ')).join(' | ')");
+    check(groups === 'Trend: Last 7 days, Last 30 days, Last 7 weeks, Last 12 weeks, Last 7 months, Last 12 months | Running totals: This month and last, Lifetime',
+      `views ${width}: the drop-down offers the trend and the running totals (${groups})`);
+    await click(p, '#trend-measure [data-value="pace"]'); await show('this-month');
+    const month = await trend();
+    check(month.eyebrow === 'This month and last · time practiced' && month.title === '1 hr 43 min ahead' && month.detail === '2 hr 43 min so far in November, against 1 hr by 18 October.'
+      && month.numbers === '2 hr 43 min|1 hr|1 hr 20 min|7 of 18' && month.names === 'November|October' && month.rules === '1 hr|2 hr', `views ${width}: this month beside last month (${JSON.stringify(month)})`);
+    check(month.measures === 'Time|Cycles' && month.pressed === 'Time' && month.lines === 2 && month.bars === 0 && month.ends && month.apart
+      && month.dates === Array.from({ length: 31 }, (_, day) => day + 1).filter(day => width > 500 || day % 2 === 0).join('|'), `views ${width}: two lines, every date that fits, and no time per cycle, which doesn't add up (${JSON.stringify(month)})`);
+    await click(p, '#trend-measure [data-value="cycles"]'); await show('lifetime');
+    const lifetime = await trend();
+    check(lifetime.eyebrow === 'Lifetime · cycles completed' && lifetime.title === '59 cycles' && lifetime.detail === 'Since 1 November 2025: 19 practices on 18 days.' && lifetime.names === ''
+      && lifetime.numbers === '35 cycles|3.1 cycles|19|18 of 383' && lifetime.lines === 1 && lifetime.rules === '20 cycles|40 cycles' && lifetime.ends && lifetime.apart && lifetime.dates.endsWith(width > 500 ? 'Aug|Sep|Oct|Nov' : 'Sep|Nov'),
+      `views ${width}: a lifetime's cycles, one line (${JSON.stringify(lifetime)})`);
+    await click(p, '#trend-measure [data-value="time"]'); await show('12-weeks');
+    const back = await trend();
+    check(back.measures === 'Time|Cycles|Time per cycle' && back.bars === 12 && back.lines === 0 && back.names === '' && back.rules === '' && back.apart, `views ${width}: back to the bars (${JSON.stringify(back)})`);
+
+    const calendar = () => p.evaluate(`(() => { const card = document.querySelector('.calendar-card'); const shown = selector => [...document.querySelectorAll(selector)].filter(n => n.offsetParent);
+      return { title: document.querySelector('#calendar-month').textContent, height: card.getBoundingClientRect().height, days: shown('.day:not(.is-blank)').length, months: shown('.year-month').map(n => n.innerText.replace(/\\s+/g, ' ').trim()).join('|'),
+        summary: shown('#year-summary')[0]?.textContent, previous: document.querySelector('#previous-month').disabled, next: document.querySelector('#next-month').disabled, label: document.querySelector('#previous-month').title,
+        shades: ['1', '2', '3', '4'].map(level => shown('.year-day[data-level="' + level + '"]').length).join(), open: shown('.year-month:not(:disabled)').length, sessions: document.querySelector('#sessions-title').textContent }; })()`);
+    const november = await calendar();
+    await click(p, '#calendar-view [data-value="year"]');
+    const year = await calendar();
+    check(year.title === 'Last 12 months' && year.months === 'Dec 2025|Jan 2026|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep 50m|Oct 1h20|Nov 2h43' && year.summary === '17 days practiced · 4 hr 53 min' && year.days === 0
+      && year.open === 12 && year.next && !year.previous && year.label === 'Previous year', `views ${width}: a year at a glance (${JSON.stringify(year)})`);
+    if (width > 500) check(Math.abs(year.height - november.height) < 1.5, `views ${width}: the card keeps its height (${november.height}, ${year.height})`);
+    await click(p, '#year-measure [data-value="cycles"]');
+    const cycles = await calendar();
+    check(cycles.months.endsWith('Sep 10|Oct 16|Nov 31') && cycles.summary === '17 days practiced · 57 cycles' && cycles.shades === '1,10,4,2',
+      `views ${width}: its days shaded by their cycles (${JSON.stringify(cycles)})`);
+    await click(p, '#previous-month');
+    const before = await calendar();
+    check(before.title === 'Dec 2024 – Nov 2025' && before.summary === '1 day practiced · 2 cycles' && before.previous && !before.next && before.open === 1, `views ${width}: the year before (${JSON.stringify(before)})`);
+    await click(p, '#next-month'); await click(p, '.year-month:nth-child(11)');
+    const october = await calendar();
+    check(october.title === 'October 2026' && october.days === 31 && october.sessions === 'Sunday, 25 October' && october.label === 'Previous month'
+      && await p.evaluate("document.activeElement.textContent === 'Month' && document.activeElement.closest('#calendar-view') !== null"), `views ${width}: a month opens from the year (${JSON.stringify(october)})`);
+
+    await click(p, '#step-times-view [data-value="over"]'); await click(p, '#rhythm-view [data-value="long"]');
+    const habits = await p.evaluate(`(() => { const shown = selector => [...document.querySelectorAll(selector)].filter(n => n.offsetParent); const text = n => n.innerText.replace(/\\s+/g, ' ').trim();
+      const tracks = shown('.step-line'); return { note: document.querySelector('#step-times-note').textContent, steps: shown('#step-times-list li').map(li => text(li.querySelector('.step-average')) + ' ' + text(li.querySelector('.step-share'))).join('|'),
+        source: document.querySelector('#step-times-source').textContent, dots: tracks.map(t => t.querySelectorAll('.step-dot').length).join(), dates: shown('#step-ticks .trend-date').map(text).at(-1), bars: shown('#step-times-list .step-bar').length,
+        inside: shown('.step-dot').every(d => { const r = d.getBoundingClientRect(), t = d.closest('li').getBoundingClientRect(); return r.top >= t.top - 1 && r.bottom <= t.bottom + 1; }),
+        title: document.querySelector('#rhythm-title').textContent, sitting: document.querySelector('#sittings-note').textContent, rows: shown('#sittings-list li').map(text), from: document.querySelector('#sittings-source').textContent, heat: shown('#heat-map').length }; })()`);
+    check(habits.note === 'Much the same since November 2025: a cycle took 5:00 then, and 5:11 in November.' && habits.steps === '1:02 +0:02|1:02 +0:02|1:02 +0:02|1:03 +0:03|1:02 +0:02' && habits.dots === '4,4,4,4,4'
+      && habits.source === 'Average times in November, and the change since November 2025.' && habits.dates === 'Nov' && habits.bars === 0 && habits.inside, `views ${width}: each step's time over the whole practice (${JSON.stringify(habits)})`);
+    check(habits.title === 'How long you sit · last 12 weeks' && habits.sitting === 'You sit 14 min on average in the early morning.' && habits.from === 'Averages over 18 sittings, by when each began.' && habits.heat === 0
+      && habits.rows.join('|') === 'Early morning 4–7 am 14 min 11 sittings|Morning 7 am–noon 15 min 1 sitting|Afternoon noon–5 pm 5 min 1 sitting|Evening 5–9 pm 13 min 2 sittings|Night 9 pm–midnight 1 hr 1 sitting|Late night midnight–4 am 16 min 2 sittings',
+      `views ${width}: how long sittings run in each part of the day (${JSON.stringify(habits)})`);
+    check(await p.evaluate(`(() => { const inside = [...document.querySelectorAll('.journey-card *')].filter(n => n.offsetParent && !n.closest('svg')); return inside.every(n => n.getBoundingClientRect().right <= n.closest('.journey-card').getBoundingClientRect().right + 1)
+      && document.documentElement.scrollWidth <= innerWidth; })()`), `views ${width}: nothing leaves its card`);
+    await p.screenshot(`views-${width}`);
+    await p.close();
+  };
+
+  // Each opens its own page in its own browser context, so they run side by side.
+  await Promise.all([...['perStep', 'total', 'freestyle'].map(modes), ...[[1024, 640], [390, 844], [844, 390]].map(hints), wakeLock(),
+    ...[[1440, 900], [390, 844]].flatMap(size => [pastPractices(size), views(size)])]);
   check(errors.length===0, 'no browser or CSP errors: '+errors.join('; '));
   console.log(`${checks} practice UI browser checks passed`);
 } finally {

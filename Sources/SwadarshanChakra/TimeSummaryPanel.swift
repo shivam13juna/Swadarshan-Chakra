@@ -288,7 +288,7 @@ struct TimeSummaryPanel: View {
         parts.row(name, values, shares: shares, emphasis: emphasis, marked: marked)
     }
 
-    private static func clock(_ seconds: TimeInterval) -> String { TableParts.clock(seconds) }
+    private static func clock(_ seconds: TimeInterval) -> String { TimeText.brief(seconds) }
 
     private func spokenSession(_ number: Int, _ record: PracticeRecord, marked: Bool) -> String {
         let cycles = record.completed ? HistoryText.count(record.cycles, "cycle") : "\(record.cycles) of \(record.planned) cycles"

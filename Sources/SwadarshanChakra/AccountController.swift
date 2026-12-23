@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import MeditationCore
+import Network
 
 @MainActor
 final class AccountController: ObservableObject {
@@ -18,6 +19,22 @@ final class AccountController: ObservableObject {
     private var generation = 0
     private var syncing = false
     private var timer: Timer?
+    private let network = NWPathMonitor()
+    private var online = true
+    /// When the cloud was last asked, on a clock that runs on through sleep, and how many times in a row it
+    /// couldn't answer.
+    private var lastAttempt: ContinuousClock.Instant?
+    private var failures = 0
+    private let endpoint: String
+    private let accountsFolder: URL?
+    /// The Mac is asleep or locked, or its screen is off. The menu bar's number can't be seen, so nothing is
+    /// asked of the cloud until this ends; then it's asked at once.
+    var away = false {
+        didSet { if oldValue && !away { syncNow() } }
+    }
+    /// In front, the history keeps up with the other devices; behind other windows, or with only the number in
+    /// the menu bar, a look every two minutes is enough. Each asks for only what's new.
+    static let frontInterval = 30, backgroundInterval = 120
     private var restorePending = false
     private var migrationShown = false
     var guest: PracticeHistory { guestStore.current }
@@ -25,17 +42,46 @@ final class AccountController: ObservableObject {
     var pendingCount: Int { state?.pending.count ?? 0 }
     var conflicts: PracticeHistory { PracticeHistory(state?.conflicts.values.compactMap { $0.record?.practice } ?? []) }
 
-    init(model: SessionModel, guestStore: PracticeStore, config: AuthConfiguration) {
-        self.model = model; self.guestStore = guestStore; auth = GoogleBrowserAuth(config: config)
+    init(model: SessionModel, guestStore: PracticeStore, config: AuthConfiguration, auth: GoogleBrowserAuth? = nil,
+         endpoint: String = "https://firestore.googleapis.com", accountsFolder: URL? = nil) {
+        self.model = model; self.guestStore = guestStore; self.auth = auth ?? GoogleBrowserAuth(config: config)
+        self.endpoint = endpoint; self.accountsFolder = accountsFolder
         if let existing = UserDefaults.standard.string(forKey: "syncInstallationID") { installation = existing }
         else { installation = UUID().uuidString; UserDefaults.standard.set(installation, forKey: "syncInstallationID") }
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in Task { @MainActor in
-            guard let self else { return }
-            if self.restorePending && self.canChange { await self.restoreAccount() }
-            else if self.model?.windowVisible == true && NSApp.isActive { await self.sync() }
-        } }
+        timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(Self.frontInterval), repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.tick() }
+        }
+        timer?.tolerance = 5   // Lets macOS wake the Mac once for this and whatever else is due.
+        // Waking or changing networks, the connection can take a few seconds: sync as soon as it's there.
+        network.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in self?.networkChanged(online: online) }
+        }
+        network.start(queue: DispatchQueue(label: "com.swadarshan.chakra.network"))
         Task { await restoreAccount() }
     }
+    private func networkChanged(online: Bool) {
+        let returned = online && !self.online
+        self.online = online
+        if returned && !away { syncNow() }
+    }
+    func tick(now: ContinuousClock.Instant = .now) async {
+        if restorePending && canChange { await restoreAccount(); return }
+        let front = model?.windowVisible == true && NSApp.isActive
+        let waited = lastAttempt.map { $0.duration(to: now) }
+        guard Self.isDue(front: front, away: away, online: online, waited: waited, failures: failures) else { return }
+        await sync()
+    }
+    /// Whether a tick of the clock should sync. One that failed is tried again on the next tick, three times,
+    /// then at the usual pace: the Mac has just woken, say, and the network isn't quite there.
+    static func isDue(front: Bool, away: Bool, online: Bool, waited: Duration?, failures: Int) -> Bool {
+        guard !away, online else { return false }
+        guard let waited else { return true }
+        // A little early is as good as on time: ticks don't fall on the second.
+        let interval = front || (1...3).contains(failures) ? frontInterval : backgroundInterval
+        return waited >= .seconds(interval - 10)
+    }
+    deinit { timer?.invalidate(); network.cancel() }
     private func restoreAccount() async {
         guard canChange else { restorePending = true; return }
         restorePending = false; busy = true
@@ -57,8 +103,8 @@ final class AccountController: ObservableObject {
     func cancelSignIn() { auth.cancel() }
     private func activate() throws {
         guard let session = auth.session, model?.canChangeAccount == true else { return }
-        generation += 1; receivedServer = false; migrationShown = false
-        let store = try PracticeStore.account(uid: session.uid, installation: installation)
+        generation += 1; receivedServer = false; migrationShown = false; lastAttempt = nil; failures = 0
+        let store = try PracticeStore.account(uid: session.uid, installation: installation, directory: accountsFolder)
         accountStore?.onSave = nil; accountStore = store
         email = session.email; state = store.account
         model?.useHistoryStore(store)
@@ -72,10 +118,10 @@ final class AccountController: ObservableObject {
     private func sync() async {
         guard !syncing, model?.hasUnsavedHistory == false, let store = accountStore, store.acceptsWrites,
               let uid = store.account?.uid, auth.session?.uid == uid else { return }
-        syncing = true; let epoch = generation
+        syncing = true; lastAttempt = .now; let epoch = generation
         defer { syncing = false }
         do {
-            let cloud = FirestoreHistory(auth: auth, uid: uid)
+            let cloud = FirestoreHistory(auth: auth, uid: uid, endpoint: endpoint)
             try await cloud.provision()
             guard epoch == generation else { return }
             for op in Array(store.account?.pending.values ?? [:].values) {
@@ -86,13 +132,20 @@ final class AccountController: ObservableObject {
             }
             let changes = try await cloud.changes(since: store.account?.cursor)
             guard epoch == generation, model?.hasUnsavedHistory == false else { return }
-            try store.updateAccount { profile in
-                for op in changes.operations { try profile.accept(op) }
-                profile.cursor = changes.timestamp
+            // Asking again from the last practice's own time always brings that one back. When that's all there
+            // is, there's nothing to write, count or draw again.
+            if store.account?.hasAll(changes.operations, through: changes.timestamp) != true {
+                try store.updateAccount { profile in
+                    for op in changes.operations { try profile.accept(op) }
+                    profile.cursor = changes.timestamp
+                }
+                model?.reloadAccountHistory()
             }
-            state = store.account; receivedServer = true
-            status = pendingCount == 0 ? "Synced" : "Saved on this Mac · syncing"
-            model?.reloadAccountHistory()
+            if state != store.account { state = store.account }
+            if !receivedServer { receivedServer = true }
+            failures = 0
+            let next = pendingCount == 0 ? "Synced" : "Saved on this Mac · syncing"
+            if status != next { status = next }
             if !migrationShown, state?.migration == nil, !guest.isEmpty, model?.canChangeAccount == true {
                 migrationShown = true; showing = true
             }
@@ -105,6 +158,7 @@ final class AccountController: ObservableObject {
                 status = AccountError.deleted.localizedDescription
             }
         } catch {
+            failures += 1
             if epoch == generation { status = error.localizedDescription; state = store.account }
         }
     }
@@ -154,7 +208,7 @@ final class AccountController: ObservableObject {
                     try auth.signOut()
                     throw AccountError.message("A different Google account was selected. Sign in with the original account to delete it.")
                 }
-                let cloud = FirestoreHistory(auth: auth, uid: uid)
+                let cloud = FirestoreHistory(auth: auth, uid: uid, endpoint: endpoint)
                 try await cloud.markDeleted(); try await cloud.erasePractices(); try await auth.deleteUser()
                 try auth.signOut()
                 if let url = accountStore?.url { try FileManager.default.removeItem(at: url) }

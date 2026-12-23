@@ -120,13 +120,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let url = URL(fileURLWithPath: CommandLine.arguments[index + 1])
             do {
                 let (history, skipped) = try PracticeHistory.read(Data(contentsOf: url))
-                let insights = PracticeInsights(history, today: PracticeTime(Date())?.dayNumber ?? 0,
-                                                firstWeekday: Calendar.current.firstWeekday - 1)
+                let insights = PracticeInsights(history, today: PracticeTime(Date())?.dayNumber ?? 0)
                 print("\(url.lastPathComponent): \(HistoryText.count(history.records.count, "practice")), \(skipped) left out")
                 if let first = insights.firstDay {
                     print("Since \(HistoryText.date(first)) · \(HistoryText.minutes(insights.all.seconds)) in all · \(insights.all.cycles) cycles")
                 }
-                print("Today \(HistoryText.minutes(insights.todayTotals.seconds)) · last 7 days \(HistoryText.minutes(insights.last7)) · last 30 days \(HistoryText.minutes(insights.last30)) · streak \(insights.streakValue) · \(insights.trendTitle(.time))")
+                print("Today \(HistoryText.minutes(insights.todayTotals.seconds)) · last 7 days \(HistoryText.minutes(insights.last7)) · last 30 days \(HistoryText.minutes(insights.last30)) · streak \(insights.streakValue) · \(insights.series(.sevenDays).trendTitle(.time).lowercased())")
                 exit(0)
             } catch let error as PracticeHistory.ReadError {
                 fputs(error.message(for: url.lastPathComponent) + "\n", stderr)
@@ -247,7 +246,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         for name in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange] {
             _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.showCyclesToday() }
+                MainActor.assumeIsolated {
+                    self?.showCyclesToday()
+                    self?.model?.beginNewDayIfNeeded()   // A history left open turns to the new day too.
+                }
             }
         }
     }
@@ -311,6 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func statusItemClicked() {
+        model?.accountController?.syncNow()
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
             menu.addItem(withTitle: "Open Meditation", action: #selector(showMeditation), keyEquivalent: "").target = self
@@ -578,6 +581,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if notification.name == ends { absences.remove(begins) }
         }
         updatePresence()
+        // Back at the Mac, practices finished on another device show in the menu bar at once.
+        model?.accountController?.away = !absences.isEmpty
     }
 
     private func handleKey(_ event: NSEvent) -> NSEvent? {
@@ -801,6 +806,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     "with each cycle's time in each step, for the history's table")
         try require(probe.insights.todayTotals.practices == 1 && probe.insights.todayTotals.cycles == 1
                     && probe.insights.currentStreak == 1, "The completion screen's journey counts it")
+        try require(probe.insights.lifetime.title(.cycles) == "1 cycle" && probe.insights.months.title(.cycles) == "Your first month"
+                    && probe.insights.year().last?.totals.cycles == 1 && probe.insights.stepTrend.cycles == [1]
+                    && probe.insights.sittings.totals.reduce(0) { $0 + $1.cycles } == 1,
+                    "So do its running totals, its year, its steps over time, and its parts of the day")
         try require(first.map { [$0.id] } == probe.history.records(on: probe.insights.today).map(\.id)
                     && probe.finishedPracticeID == first?.id, "Completion lists it among today's practices, marked as this one")
         probe.practiceAgain()
@@ -851,6 +860,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         try require(probe.insights.todayTotals.practices == 4 && probe.insights.todayTotals.cycles == 4,
                     "Setup's today counts every practice and cycle kept today")
         try require(probe.cyclesToday == 4, "The menu bar counts the same cycles today")
+        // The same history on a window left open past midnight.
+        var tonight = Date()
+        let overnight = SessionModel(defaults: UserDefaults(suiteName: suiteName)!, automaticTicks: false, store: .memory(probe.history), clock: { tonight })
+        try require(overnight.insights.todayTotals.cycles == 4, "A window open before midnight shows the day so far")
+        tonight = tonight.addingTimeInterval(86_400)
+        overnight.beginNewDayIfNeeded()
+        try require(overnight.cyclesToday == 0 && overnight.insights.todayTotals.practices == 0
+                    && overnight.insights.series(.sevenDays).cycles.suffix(2) == [4, 0],
+                    "Left open past midnight, it turns to the new day, and yesterday keeps its cycles")
         probe.showJourney()
         try require(probe.journeyRequested, "Setup can be taken down to the journey")
         probe.journeyRequested = false

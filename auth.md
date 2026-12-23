@@ -42,7 +42,7 @@ An originating installation increases `writerRevision` for every durable change.
 
 Going back from cycle 2 into cycle 1 produces a tombstone if no complete cycle remains; completing it again restores that same ID with a higher revision. End-now still discards the whole unfinished cycle. Identical checkpoints produce no new operation, and timer ticks do not generate cloud writes.
 
-The website uses a memory-only Firestore cache and account/history listeners for the active account. IndexedDB owns its durable queue. The Mac queries changes by server `updatedAt`, inclusively, with pagination and document-ID ordering, on local changes, on window activation, and every 30 seconds while the app is active and its window is visible. It does not poll an idle background window. Native sync is eventually consistent within that interval while in use. Initial downloads and reconnects consume reads; each signed-in device also checks its account state.
+The website uses a memory-only Firestore cache and account/history listeners for the active account. IndexedDB owns its durable queue. The Mac queries changes by server `updatedAt`, inclusively, with pagination and document-ID ordering, on local changes, on window activation, and every 30 seconds while the app is active and its window is visible. Since 1.8.5 it also keeps the menu bar's number current with the window closed: when the Mac wakes or unlocks, when the network returns, when the chakra is clicked, and every two minutes while the screen is on and unlocked. Nothing is asked while the Mac is asleep, locked, or offline. A failed sync is tried again after 30 seconds, three times, then at the usual pace. A sync that finds nothing new costs two document reads and writes nothing. Native sync is eventually consistent within those intervals. Initial downloads and reconnects consume reads; each signed-in device also checks its account state.
 
 ## Deletion on the free plan
 
@@ -83,7 +83,7 @@ npm run test:emulators
 "dist/Swadarshan Chakra.app/Contents/MacOS/SwadarshanChakra" --verify-history
 ```
 
-`--verify-auth` checks isolated native account persistence, Keychain restore/sign-out, random callback state rejection, PKCE and nonce. `--verify-auth-emulator` additionally exercises native REST sync against Auth on port 9099 and Firestore on 8080 after the rules test loads this repository's rules. It never targets the production project.
+`--verify-auth` checks isolated native account persistence, Keychain restore/sign-out, random callback state rejection, PKCE and nonce. `--verify-auth-emulator` additionally exercises native REST sync, and the background sync with practices arriving from another device, against Auth on port 9099 and Firestore on 8080 after the rules test loads this repository's rules. It never targets the production project.
 
 The security tests cover guests, cross-user access, invalid payloads, origin changes, lower/same revisions, cycle tombstones, restores, recent-auth deletion, marker immutability, and stale writes after deletion. Pure storage tests cover concurrent transactions, rollback, account boundaries, queued acknowledgements, and conflicts. The existing engine/history/browser checks protect guest practice and cycle-ending behavior.
 

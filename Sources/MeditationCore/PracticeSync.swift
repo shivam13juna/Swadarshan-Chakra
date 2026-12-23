@@ -105,6 +105,12 @@ public struct AccountHistory: Codable, Equatable, Sendable {
         documents[key] = remote
     }
 
+    /// Whether these are all here already, just as they are, with nothing waiting to be sent: a sync that
+    /// found nothing new.
+    public func hasAll(_ operations: [PracticeOperation], through timestamp: String?) -> Bool {
+        pending.isEmpty && cursor == timestamp && operations.allSatisfy { documents[$0.key] == $0 }
+    }
+
     public enum SyncError: LocalizedError {
         case foreignPractice, invalidRecord
         public var errorDescription: String? {

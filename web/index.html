@@ -296,24 +296,33 @@
 
             <div class="journey-grid">
               <section class="journey-card calendar-card" aria-labelledby="calendar-month">
+                <!-- One month, or the year at a glance (JourneyView's calendarCard, YearGrid). -->
                 <div class="calendar-head">
-                  <div>
+                  <div class="card-head">
                     <p class="eyebrow">Calendar</p>
-                    <h3 id="calendar-month" class="card-title"></h3>
+                    <div id="calendar-view" class="view-switch" role="group" aria-label="Month or year"></div>
                   </div>
-                  <div class="month-buttons">
-                    <button id="previous-month" type="button" class="month-button" data-action="previous-month" aria-label="Previous month" title="Previous month">
-                      <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
-                    </button>
-                    <button id="next-month" type="button" class="month-button" data-action="next-month" aria-label="Next month" title="Next month">
-                      <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
-                    </button>
+                  <div class="calendar-title">
+                    <h3 id="calendar-month" class="card-title"></h3>
+                    <div class="month-buttons">
+                      <button id="previous-month" type="button" class="month-button" data-action="previous-month">
+                        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
+                      </button>
+                      <button id="next-month" type="button" class="month-button" data-action="next-month">
+                        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div id="calendar-weekdays" class="calendar-weekdays" aria-hidden="true"></div>
                 <div id="calendar-days" class="calendar-days"></div>
+                <div id="year" class="year" hidden></div>
                 <div class="card-rule" aria-hidden="true"></div>
                 <div id="day-detail" class="day-detail" aria-live="polite"></div>
+                <div id="year-foot" class="year-foot" hidden>
+                  <p id="year-summary"></p>
+                  <div id="year-measure" class="view-switch" role="group" aria-label="Shade the days by"></div>
+                </div>
               </section>
 
               <section id="practice-sessions" class="journey-card sessions-card" aria-labelledby="sessions-title">
@@ -330,31 +339,68 @@
 
             <div class="patterns-head"><p class="eyebrow">Your practice patterns</p><p id="history-streak"></p></div>
             <div class="patterns">
-              <!-- What it counts and how the last four weeks went, then each of the last 30 days, 12 weeks and
-                   12 months, each with its total, average, best and periods practiced (app.js fills them in). -->
+              <!-- The most so far, each with when it was (BestsCard). -->
+              <section id="bests" class="journey-card bests-card" aria-labelledby="bests-title">
+                <h3 id="bests-title" class="eyebrow">Personal bests</h3>
+                <dl id="bests-list" class="bests"></dl>
+              </section>
+
+              <!-- What it shows, and over which days, weeks or months, or as it adds up; what that comes to in a few
+                   words; then the chart, one at a time (app.js fills them in). -->
               <section id="trend" class="journey-card trend-card" aria-labelledby="trend-title">
-                <div class="trend-head">
+                <div class="card-head trend-head">
                   <p id="trend-eyebrow" class="eyebrow">Trend · time practiced</p>
-                  <div class="measure-switch" role="group" aria-label="Count">
-                    <button type="button" data-action="trend-measure" data-measure="time" aria-pressed="true" title="Count the time practiced">Time</button>
-                    <button type="button" data-action="trend-measure" data-measure="cycles" aria-pressed="false" title="Count the cycles completed">Cycles</button>
+                  <div id="trend-measure" class="view-switch" role="group" aria-label="What the chart shows"></div>
+                  <div class="mode-select">
+                    <select id="trend-span" aria-label="Days, weeks or months, or a running total" title="Choose the days, weeks or months to show, or practice as it adds up"></select>
+                    <svg class="icon" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg>
                   </div>
                 </div>
                 <h3 class="trend-headline">
                   <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.2"/><path id="trend-arrow" d=""/></svg>
                   <span id="trend-title"></span>
                 </h3>
-                <p id="trend-detail" class="card-note"></p>
-                <div id="trend-charts" class="trend-charts"></div>
+                <p id="trend-note" class="card-note trend-note"><span id="trend-key" class="trend-key" aria-hidden="true"></span><span id="trend-detail"></span></p>
+                <ul id="trend-names" class="trend-names" hidden></ul>
+                <div class="trend-body">
+                  <div class="trend-plot">
+                    <div id="trend-chart" class="trend-chart" role="img"></div>
+                    <div id="trend-ticks" class="trend-ticks" aria-hidden="true"></div>
+                  </div>
+                  <dl id="trend-stats" class="trend-stats"></dl>
+                </div>
+              </section>
+
+              <!-- Where the time goes, beside when it's practiced (JourneyView's habitCards). -->
+              <div class="habits">
+              <section id="step-times" class="journey-card steps-card" aria-labelledby="steps-title">
+                <div class="card-head">
+                  <h3 id="steps-title" class="eyebrow">Where your time goes</h3>
+                  <div id="step-times-view" class="view-switch" role="group" aria-label="Last 30 days or over time"></div>
+                </div>
+                <p id="step-times-note" class="card-note"></p>
+                <ol id="step-times-list" class="step-times"></ol>
+                <div id="step-dates" class="step-dates" aria-hidden="true" hidden><div id="step-ticks" class="trend-ticks"></div></div>
+                <p id="step-times-source" class="card-source"></p>
               </section>
 
               <section class="journey-card rhythm-card" aria-labelledby="rhythm-title">
-                <p id="rhythm-title" class="eyebrow">When you practice · last 12 weeks</p>
-                <div class="rhythm">
+                <div class="card-head">
+                  <h3 id="rhythm-title" class="eyebrow">When you practice · last 12 weeks</h3>
+                  <div id="rhythm-view" class="view-switch" role="group" aria-label="When or how long"></div>
+                </div>
+                <div id="rhythm" class="rhythm">
                   <div id="heat-map" class="heat-map" role="img"></div>
                   <ul id="rhythm-notes" class="rhythm-notes"></ul>
                 </div>
+                <!-- How long sittings run in each part of the day (SittingRows). -->
+                <div id="sittings" class="sittings" hidden>
+                  <p id="sittings-note" class="card-note"></p>
+                  <ol id="sittings-list" class="sitting-rows"></ol>
+                  <p id="sittings-source" class="card-source"></p>
+                </div>
               </section>
+              </div>
             </div>
           </div>
           <p class="history-footer"><span class="web-only">Guest history stays in this browser · Optional account sync · No tracking</span><span class="android-only">History stays on this phone · No tracking</span></p>

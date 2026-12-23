@@ -90,27 +90,24 @@ final class SessionModel: NSObject, ObservableObject {
         } else { historyRetry?.invalidate(); historyRetry = nil }
     }
     private let clock: () -> Date
-    private let firstWeekday: Int
     /// The practice under way: its own id, and when it began on this Mac's clock.
     private var practice: (id: String, start: PracticeTime)?
     /// Its steps, cycles, and pauses when it was last saved.
     private var savedState: [Int]?
 
-    /// The history is kept in `store`: on disk for the app itself, in memory everywhere else. `clock`
-    /// and `firstWeekday` (0 is Sunday) default to this Mac's; previews fix them, and name the practice an
-    /// `initialEngine` has already finished, when the history holds it.
+    /// The history is kept in `store`: on disk for the app itself, in memory everywhere else. `clock` is this
+    /// Mac's; previews fix it, and name the practice an `initialEngine` has already finished, when the history
+    /// holds it.
     init(defaults: UserDefaults = .standard, automaticTicks: Bool = true, initialEngine: SessionEngine = SessionEngine(),
-         store: PracticeStore? = nil, clock: @escaping () -> Date = Date.init, firstWeekday: Int? = nil,
+         store: PracticeStore? = nil, clock: @escaping () -> Date = Date.init,
          finishedPracticeID: String? = nil) {
         self.defaults = defaults
         self.finishedPracticeID = finishedPracticeID
         self.automaticTicks = automaticTicks
         self.store = store ?? .memory()
         self.clock = clock
-        self.firstWeekday = firstWeekday ?? (Calendar.current.firstWeekday - 1)
         history = self.store.initial
-        insights = PracticeInsights(self.store.initial, today: PracticeTime(clock())?.dayNumber ?? 0,
-                                    firstWeekday: self.firstWeekday)
+        insights = PracticeInsights(self.store.initial, today: PracticeTime(clock())?.dayNumber ?? 0)
         let saved = initialEngine.phase == .ready ? SessionPreferences.load(from: defaults) : initialEngine.configuration
         // With freestyle chosen, the time fields still hold the time last entered.
         let time = saved.isTimed ? saved : SessionPreferences.loadTimed(from: defaults)
@@ -341,7 +338,7 @@ final class SessionModel: NSObject, ObservableObject {
         return record
     }
 
-    /// A window opened on a new day begins it: Today and the journey count from midnight.
+    /// A window opened on a new day, or left open past midnight, begins it: Today and the journey count from midnight.
     func beginNewDayIfNeeded() {
         if insights.today != today { refreshInsights() }
     }
@@ -413,7 +410,7 @@ final class SessionModel: NSObject, ObservableObject {
     }
 
     private func refreshInsights() {
-        insights = PracticeInsights(history, today: today, firstWeekday: firstWeekday)
+        insights = PracticeInsights(history, today: today)
     }
 
     private func startPractice() {

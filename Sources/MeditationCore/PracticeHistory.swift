@@ -31,8 +31,10 @@ public struct CivilDate: Equatable, Hashable, Sendable {
         year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0)
     }
 
+    public var dayNumber: Int { Self.dayNumber(year: year, month: month, day: day) }
+
     /// Days since 1 January 1970 (Howard Hinnant's days_from_civil).
-    public var dayNumber: Int {
+    static func dayNumber(year: Int, month: Int, day: Int) -> Int {
         let shiftedYear = month <= 2 ? year - 1 : year
         let era = (shiftedYear >= 0 ? shiftedYear : shiftedYear - 399) / 400
         let yearOfEra = shiftedYear - era * 400

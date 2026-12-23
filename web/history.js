@@ -1,7 +1,7 @@
-// The practice history, ported from Sources/MeditationCore (PracticeHistory.swift and
-// PracticeInsights.swift). The Mac app and the web version read and write the same backup file, so
+// The practice history, ported from Sources/MeditationCore (PracticeHistory.swift, PracticeInsights.swift,
+// RunningTotals.swift and PracticeHabits.swift). The Mac app and the web version read and write the same backup file, so
 // keep the two in step: Tests/web/history-checks.mjs and the Swift core checks share Tests/fixtures.
-import { STAGES, SessionConfiguration, PER_STEP, TOTAL, FREESTYLE } from "./engine.js";
+import { STAGES, SessionConfiguration, TimeText, PER_STEP, TOTAL, FREESTYLE } from "./engine.js";
 
 const pad2 = (value) => String(value).padStart(2, "0");
 const div = (a, b) => Math.trunc(a / b);
@@ -412,21 +412,112 @@ const SUGGESTIONS = {
 
 const emptyTotals = () => ({ seconds: 0, practices: 0, cycles: 0 });
 
-/// The last four weeks against the four before.
-function trendOf(recent, previous) {
-  if (recent === 0 && previous === 0) return "resting";
-  if (previous === 0) return "beginning";
-  const change = (recent - previous) / previous;
-  return change > 0.1 ? "rising" : change < -0.1 ? "easing" : "steady";
+/// What a chart shows (PracticeInsights.Measure): the time practiced, the cycles completed, or the pace, the
+/// average time a cycle took. `title` and `help` are for the switch over the chart, `eyebrow` for the chart.
+const measureOf = (title, words, help) => Object.freeze({ title, words, help, eyebrow: `Trend · ${words.toLowerCase()}` });
+export const MEASURES = Object.freeze({
+  time: measureOf("Time", "Time practiced", "Show the time practiced"),
+  cycles: measureOf("Cycles", "Cycles completed", "Show the cycles completed"),
+  pace: measureOf("Time per cycle", "Time per cycle", "Show the average time a cycle took"),
+});
+
+/// The unit of a chart's bars or places (PracticeInsights.Scale). `halfLife`: how soon the trend line forgets, in
+/// days: a day counts half as much as one this much later; none is drawn over quarters or years. `current`: the
+/// period under way.
+const SCALES = {
+  days: { unit: "day", halfLife: 4, memory: "four days", current: "Today" },
+  weeks: { unit: "week", halfLife: 21, memory: "three weeks", current: "This week" },
+  months: { unit: "month", halfLife: 91, memory: "three months", current: "This month" },
+  quarters: { unit: "quarter" },
+  years: { unit: "year" },
+};
+
+/// The Monday of a day's week.
+const weekStart = (day) => day - ((CivilDate.weekday(day) - 1 + 7) % 7);
+
+/// The first day of the period a day falls in, or of the one `offset` periods from it (PracticeInsights.start).
+function startOf(scale, day, offset = 0) {
+  if (scale === "days") return day + offset;
+  if (scale === "weeks") return weekStart(day) + 7 * offset;
+  const { year, month } = CivilDate.fromDayNumber(day);
+  const months = { months: 1, quarters: 3, years: 12 }[scale];
+  const index = (div(year * 12 + month - 1, months) + offset) * months;
+  return CivilDate.dayNumber(div(index, 12), (index % 12) + 1, 1);
 }
 
-const UNITS = { days: "day", weeks: "week", months: "month" };
+/// Under a chart, the date of the period that begins on `start`: the day and month of a day or a week; a month, or
+/// the first of a quarter, with its year where one begins; or the year (Scale.tick).
+function tickOf(scale, start, first) {
+  const { year, month, day } = CivilDate.fromDayNumber(start);
+  const name = HistoryText.months[month - 1].slice(0, 3);
+  if (scale === "days" || scale === "weeks") return { main: String(day), sub: name };
+  if (scale === "years") return { main: String(year), sub: "" };
+  return { main: name, sub: first || month === 1 ? String(year) : "" };
+}
 
-/// One trend chart (PracticeInsights.Series): each day, week or month of its span, oldest first, the last
-/// being today, this week or this month; with its time, cycles and practices. `measure` is "time" or "cycles".
-export class TrendSeries {
-  constructor(scale, starts, seconds, cycles, practices, counted) {
-    this.scale = scale;
+/// "Wednesday, 18 November", "Week of 16 Nov", "November 2026", "Oct–Dec 2026", "2026" (Scale.period).
+function periodOf(scale, start) {
+  if (scale === "days") return HistoryText.dayTitle(start);
+  if (scale === "weeks") return `Week of ${HistoryText.shortDate(start)}`;
+  if (scale === "months") return HistoryText.monthTitle(start);
+  const { year, month } = CivilDate.fromDayNumber(start);
+  if (scale === "years") return String(year);
+  return `${HistoryText.months[month - 1].slice(0, 3)}–${HistoryText.months[month + 1].slice(0, 3)} ${year}`;
+}
+
+/// The same in a sentence: "18 Nov", "the week of 16 Nov", "November", "Oct–Dec 2026", "2026"; a month of another
+/// year than today's names it (Scale.name).
+function nameOf(scale, start, today) {
+  if (scale === "days") return HistoryText.shortDate(start);
+  if (scale === "weeks") return `the week of ${HistoryText.shortDate(start)}`;
+  if (scale !== "months") return periodOf(scale, start);
+  const { year, month } = CivilDate.fromDayNumber(start);
+  return year === CivilDate.fromDayNumber(today).year ? HistoryText.months[month - 1] : HistoryText.monthTitle(start);
+}
+
+/// "on 18 Nov", "in the week of 16 Nov", "in November" (Scale.when).
+const whenOf = (scale, start, today) => `${scale === "days" ? "on" : "in"} ${nameOf(scale, start, today)}`;
+
+/// What a chart covers (PracticeInsights.Span): the last seven days, weeks or months, or a longer run of each.
+/// The history opens on the first. `ago`: when the chart began, after a number.
+const spanOf = (id, scale, count, ago) => Object.freeze({
+  id, scale, count, ago, title: `Last ${count} ${scale}`,
+});
+export const SPANS = Object.freeze([
+  spanOf("7-days", "days", 7, "a week ago"),
+  spanOf("30-days", "days", 30, "a month ago"),
+  spanOf("7-weeks", "weeks", 7, "seven weeks ago"),
+  spanOf("12-weeks", "weeks", 12, "twelve weeks ago"),
+  spanOf("7-months", "months", 7, "seven months ago"),
+  spanOf("12-months", "months", 12, "a year ago"),
+]);
+
+/// What the trend card's drop-down offers (PracticeInsights.Chart): the charts of days, weeks and months, and the
+/// running totals, each part under its heading.
+export const CHARTS = Object.freeze([
+  { title: "Trend", charts: SPANS },
+  { title: "Running totals", charts: Object.freeze([{ id: "this-month", title: "This month and last" }, { id: "lifetime", title: "Lifetime" }]) },
+]);
+
+/// Its time in seconds, or its cycles (Totals.amount).
+const amountOf = (totals, measure) => (measure === "cycles" ? totals.cycles : totals.seconds);
+
+/// The trend line at one moment, { seconds, cycles } scaled to a whole day, week or month; its value for a
+/// measure, or null when there's none.
+function levelValue(level, measure) {
+  if (level == null) return null;
+  if (measure !== "pace") return level[measure === "time" ? "seconds" : "cycles"];
+  return level.cycles > 0 ? level.seconds / level.cycles : null;
+}
+
+/// One chart (PracticeInsights.Series): each day, week or month of its span, oldest first, the last being
+/// today, this week or this month; with its time, cycles and practices, and the trend line over them.
+/// `measure` is one of MEASURES.
+export class PracticeSeries {
+  constructor({ span, starts, seconds, cycles, practices, counted, levels, before }) {
+    /// One of SPANS.
+    this.span = span;
+    this.scale = span.scale;
     /// The first day of each period.
     this.starts = starts;
     this.seconds = seconds;
@@ -435,60 +526,182 @@ export class TrendSeries {
     /// The periods an average and the count practiced are taken over: all of them, or those since the one
     /// with the first practice.
     this.counted = counted;
+    /// The trend line at the end of each period, level with its bar. The period under way is read as of
+    /// today, at the pace it's going, so the line doesn't drop just because the period isn't over. Null
+    /// before the first practice.
+    this.levels = levels;
+    /// Where the line stood as the chart began, at the end of the period before its first.
+    this.before = before;
   }
 
-  values(measure) { return measure === "time" ? this.seconds : this.cycles; }
+  /// The bars. A period without a cycle has no pace, and shows as 0.
+  values(measure) {
+    if (measure === "time") return this.seconds;
+    if (measure === "cycles") return this.cycles;
+    return this.seconds.map((seconds, index) => {
+      const cycles = this.cycles[index];
+      return cycles > 0 ? div(2 * seconds + cycles, 2 * cycles) : 0;
+    });
+  }
+
+  trendLine(measure) { return this.levels.map((level) => levelValue(level, measure)); }
+
   total(measure) { return this.values(measure).reduce((sum, value) => sum + value, 0); }
   best(measure) { return Math.max(0, ...this.values(measure)); }
+  /// The top of the chart: its tallest bar, or the trend line where that's higher.
+  top(measure) { return Math.max(1, this.best(measure), ...this.trendLine(measure).filter((level) => level != null)); }
   /// Periods with a practice begun in them.
   get practiced() { return this.practices.filter((count) => count > 0).length; }
 
-  get #unit() { return UNITS[this.scale]; }
+  get #unit() { return SCALES[this.scale].unit; }
+  get #length() { return `the last ${this.span.count} ${this.scale}`; }
 
-  /// "Each day · last 30 days"
-  get title() { return `Each ${this.#unit} · last ${HistoryText.count(this.starts.length, this.#unit)}`; }
+  /// Under each bar, its date: in a week, the weekday and the date; over 30 days, the day's number, with its
+  /// month where one begins; the day and month a week begins; a month, with its year where one begins.
+  tick(index) {
+    const start = this.starts[index];
+    if (this.span.id === "7-days") {
+      const weekday = HistoryText.weekdays[CivilDate.weekday(start)].slice(0, 3);
+      return { main: index === this.starts.length - 1 ? SCALES.days.current : weekday, sub: HistoryText.shortDate(start) };
+    }
+    const { main, sub } = tickOf(this.scale, start, index === 0);
+    return { main, sub: this.scale !== "days" || index === 0 || main === "1" ? sub : "" };
+  }
 
-  /// Under the bars: the first period, the middle one, and the current one.
-  get labels() {
-    const [first, middle] = [this.starts[0], this.starts[div(this.starts.length, 2)]];
-    if (this.scale === "days") return [HistoryText.shortDate(first), HistoryText.shortDate(middle), "Today"];
-    if (this.scale === "weeks") return [HistoryText.shortDate(first), HistoryText.shortDate(middle), "This week"];
-    return [HistoryText.shortMonth(first), HistoryText.shortMonth(middle), "This month"];
+  /// Under its date, what the bar comes to, in the calendar's short form: "3h55", "24", "5:12"; empty for none.
+  /// Thirty days have no room for it, and have the calendar.
+  figure(index, measure) {
+    const value = this.values(measure)[index];
+    if (this.span.id === "30-days" || value <= 0) return "";
+    if (measure === "time") return HistoryText.compact(value);
+    return measure === "cycles" ? String(value) : TimeText.brief(value);
   }
 
   /// One bar's period: "Wednesday, 18 November", "Week of 16 Nov", "November 2026".
-  period(index) {
-    if (this.scale === "days") return HistoryText.dayTitle(this.starts[index]);
-    if (this.scale === "weeks") return `Week of ${HistoryText.shortDate(this.starts[index])}`;
-    return HistoryText.monthTitle(this.starts[index]);
+  period(index) { return periodOf(this.scale, this.starts[index]); }
+
+  /// "45 min", "3 cycles", or "5:12 a cycle".
+  static amount(value, measure) {
+    if (measure === "time") return HistoryText.minutes(value);
+    if (measure === "cycles") return HistoryText.count(value, "cycle");
+    return value > 0 ? `${TimeText.brief(value)} a cycle` : "no cycles";
   }
 
-  /// "45 min" or "3 cycles".
-  static amount(value, measure) { return measure === "time" ? HistoryText.minutes(value) : HistoryText.count(value, "cycle"); }
+  /// One bar, for screen readers: "Wednesday, 18 November: 45 min".
+  bar(index, measure) { return `${this.period(index)}: ${PracticeSeries.amount(this.values(measure)[index], measure)}`; }
 
-  /// One bar, for its tooltip and screen readers: "Wednesday, 18 November: 45 min".
-  bar(index, measure) { return `${this.period(index)}: ${TrendSeries.amount(this.values(measure)[index], measure)}`; }
+  /// One bar's tooltip: the bar, then where the trend line is.
+  tooltip(index, measure) {
+    const level = levelValue(this.levels[index], measure);
+    return level == null ? this.bar(index, measure) : `${this.bar(index, measure)}\nTrend: ${this.#trendAmount(level, measure)}`;
+  }
 
-  /// The chart for screen readers: what it counts, then each bar, oldest first.
+  /// The chart for screen readers: what it shows, then each bar, oldest first.
   spoken(measure) {
-    return `${measure === "time" ? "Time practiced" : "Cycles completed"} ${this.title.toLowerCase()}, oldest first: `
+    return `${MEASURES[measure].words} each ${this.#unit}, ${this.#length}, oldest first: `
       + this.starts.map((_, index) => this.bar(index, measure)).join("; ");
   }
 
-  /// The four numbers under the chart, each { title, value, help }: the total, the average, the best
-  /// period, and the periods practiced.
+  // MARK: The trend
+
+  /// Whether the trend line rises over the chart, or eases off, or holds within a twentieth: "rising", "steady",
+  /// "easing", "beginning" or "resting".
+  trend(measure) {
+    const now = levelValue(this.levels.at(-1), measure);
+    if (now == null || this.total(measure === "time" ? "time" : "cycles") === 0) return "resting";
+    const reference = this.#reference(measure);
+    if (reference == null) return "beginning";
+    if (Math.abs(now - reference.level) <= reference.level * 0.05) return "steady";
+    return now > reference.level ? "rising" : "easing";
+  }
+
+  /// What the line now is compared with, { level, index }: where it stood as the chart began, with no index.
+  /// When practice began after that, its own beginning, once there's enough of it: from the first week or month
+  /// of practice, two of them on; or from the fourth day, a week on, as a first day is never an empty one.
+  #reference(measure) {
+    const before = levelValue(this.before, measure);
+    if (before != null) return { level: before, index: null };
+    const line = this.trendLine(measure);
+    const first = line.findIndex((level) => level != null);
+    if (first < 0) return null;
+    const index = first + (this.scale === "days" ? 3 : 0);
+    if (line.length - 1 - index < (this.scale === "days" ? 7 : 2) || line[index] == null) return null;
+    return { level: line[index], index };
+  }
+
+  trendTitle(measure) {
+    const pace = measure === "pace";
+    return { rising: pace ? "Lengthening" : "Rising", steady: "Steady", easing: pace ? "Shortening" : "Easing off",
+      beginning: "Beginning", resting: "Resting" }[this.trend(measure)];
+  }
+
+  /// Where the trend line is now, and where it was: "43 min a day, up from 35 min a week ago."
+  trendDetail(measure) {
+    const trend = this.trend(measure);
+    if (trend === "resting") {
+      return `${measure === "time" ? "No practice" : "No cycles completed"} in ${this.#length}. A single cycle begins again.`;
+    }
+    const amount = this.#trendAmount(levelValue(this.levels.at(-1), measure), measure);
+    if (trend === "beginning") return `${amount} so far. Keep going, and your trend will show here.`;
+    const { level, index } = this.#reference(measure);
+    let when = this.span.ago;
+    if (index != null) {
+      const start = this.starts[index];
+      when = whenOf(this.scale, start, start);
+    }
+    if (trend === "steady") return `About ${amount}, much as it was ${when}.`;
+    // The unit's been said already: "6.2 cycles a week, up from 2.8 seven weeks ago".
+    const was = measure === "cycles" ? HistoryText.decimal(Math.round(level * 10)) : this.#trendFigure(level, measure);
+    return `${amount}, ${trend === "rising" ? "up" : "down"} from ${was} ${when}.`;
+  }
+
+  /// What the trend line is, for its key's tooltip.
+  get trendHelp() {
+    return `The trend line: a running average that counts recent days most. A day counts half as much as one ${SCALES[this.scale].memory} later.`;
+  }
+
+  /// "45 min a day", "3.4 cycles a week", "5:12 a cycle".
+  #trendAmount(level, measure) { return `${this.#trendFigure(level, measure)} a ${measure === "pace" ? "cycle" : this.#unit}`; }
+
+  #trendFigure(level, measure) {
+    if (measure === "time") return HistoryText.minutes(Math.round(level));
+    if (measure === "cycles") return HistoryText.cycles(Math.round(level * 10));
+    return TimeText.brief(Math.round(level));
+  }
+
+  // MARK: Numbers
+
+  /// The four numbers beside the chart, each { title, value, help }: the total, the average, the best period,
+  /// and the periods practiced; for the pace, its average, this period's, and its longest and shortest.
   summary(measure) {
+    if (measure === "pace") return this.#paceSummary;
     const unit = this.#unit;
     const Unit = `${unit[0].toUpperCase()}${unit.slice(1)}`;
     const best = this.best(measure);
-    const span = `the last ${HistoryText.count(this.starts.length, unit)}`;
     return [
-      { title: "Total", value: TrendSeries.amount(this.total(measure), measure),
-        help: `${measure === "time" ? "Time practiced" : "Cycles completed"} in ${span}` },
+      { title: "Total", value: PracticeSeries.amount(this.total(measure), measure), help: `${MEASURES[measure].words} in ${this.#length}` },
       { title: `Average a ${unit}`, value: this.average(measure), help: `The total divided by ${this.countedNote}` },
-      { title: `Best ${unit}`, value: best > 0 ? TrendSeries.amount(best, measure) : "—", help: `The most in one ${unit} of ${span}` },
+      { title: `Best ${unit}`, value: best > 0 ? PracticeSeries.amount(best, measure) : "—", help: `The most in one ${unit} of ${this.#length}` },
       { title: `${Unit}s practiced`, value: this.counted > 0 ? `${this.practiced} of ${this.counted}` : "—",
         help: `${Unit}s with a practice, of ${this.countedNote}` },
+    ];
+  }
+
+  get #paceSummary() {
+    const values = this.values("pace");
+    const some = values.filter((value) => value > 0);
+    const [longest, shortest] = some.length ? [Math.max(...some), Math.min(...some)] : [0, 0];
+    const cycles = this.total("cycles");
+    const { current } = SCALES[this.scale];
+    const pace = (value) => (value > 0 ? TimeText.brief(value) : "—");
+    const when = (value, word) => (value > 0 ? `${this.period(values.lastIndexOf(value))}: the ${word} cycles, on average`
+      : `No cycles in ${this.#length}`);
+    return [
+      { title: "Average", value: pace(cycles > 0 ? div(2 * this.total("time") + cycles, 2 * cycles) : 0),
+        help: `The time practiced in ${this.#length}, divided by its cycles` },
+      { title: current, value: pace(values.at(-1)), help: `The time practiced ${current.toLowerCase()}, divided by its cycles` },
+      { title: "Longest", value: pace(longest), help: when(longest, "longest") },
+      { title: "Shortest", value: pace(shortest), help: when(shortest, "shortest") },
     ];
   }
 
@@ -498,8 +711,7 @@ export class TrendSeries {
     if (counted <= 0) return "—";
     const total = this.total(measure);
     if (measure === "time") return HistoryText.minutes(div(2 * total + counted, 2 * counted));
-    const tenths = div(20 * total + counted, 2 * counted);
-    return tenths % 10 === 0 ? HistoryText.count(div(tenths, 10), "cycle") : `${div(tenths, 10)}.${tenths % 10} cycles`;
+    return HistoryText.cycles(div(20 * total + counted, 2 * counted));
   }
 
   /// What the average and the count practiced are taken over.
@@ -510,23 +722,528 @@ export class TrendSeries {
   }
 }
 
-/// What the history says, as the journey screen shows it: totals, streaks, the trend over recent weeks,
-/// and the hours of the week the practitioner tends to practice. `firstWeekday`: 0 is Sunday.
+/// Where the time of the last 30 days went (PracticeInsights.StepTimes): the time in each of the five steps,
+/// all cycles whose step times were kept together. `untimed`: the cycles with only a total time, added by
+/// hand, say.
+export class StepTimes {
+  constructor(seconds, cycles, untimed) {
+    this.seconds = seconds;
+    this.cycles = cycles;
+    this.untimed = untimed;
+    this.total = seconds.reduce((sum, value) => sum + value, 0);
+  }
+
+  get isEmpty() { return this.cycles === 0 || this.total === 0; }
+
+  /// A step's average time in a cycle: "1:02".
+  average(step) { return this.cycles > 0 ? TimeText.brief(div(2 * this.seconds[step] + this.cycles, 2 * this.cycles)) : "—"; }
+
+  /// A step's share of the time: "21%".
+  share(step) { return this.total > 0 ? `${div(200 * this.seconds[step] + this.total, 2 * this.total)}%` : "—"; }
+
+  /// A step's bar, against the longest step's, 0 to 1.
+  length(step) {
+    const longest = Math.max(...this.seconds);
+    return longest > 0 ? this.seconds[step] / longest : 0;
+  }
+
+  /// What the bars say, in a sentence or two. Steps within a twentieth of each other are about equal.
+  get note() {
+    if (this.isEmpty) return "Finish a cycle in the app, and how you spend it will show here.";
+    const most = Math.max(...this.seconds);
+    const least = Math.min(...this.seconds);
+    const cycle = `A cycle takes ${TimeText.brief(div(2 * this.total + this.cycles, 2 * this.cycles))} on average`;
+    if ((most - least) * 20 <= most) return `${cycle}, shared about equally by its five steps.`;
+    return `${cycle}. Step ${this.seconds.indexOf(most) + 1} gets the most of it, step ${this.seconds.indexOf(least) + 1} the least.`;
+  }
+
+  /// The cycles the averages are from.
+  get source() {
+    const counted = `Averages over ${HistoryText.count(this.cycles, "cycle")}`;
+    return this.untimed === 0 ? `${counted}.` : `${counted}; ${this.untimed} more had no step times.`;
+  }
+}
+
+// MARK: Running totals (RunningTotals.swift)
+
+/// The running total at the end of each of these days (PracticeInsights.adding).
+function adding(days, from, through) {
+  const sum = emptyTotals();
+  return Array.from({ length: Math.max(0, through - from + 1) }, (_, index) => {
+    const totals = days.get(from + index);
+    if (totals) for (const field of Object.keys(sum)) sum[field] += totals[field];
+    return { ...sum };
+  });
+}
+
+/// A line through each day's total, from nothing: only the days where it bends, and its ends. Points are { x,
+/// value }, x from 0 to 1 along the chart (PracticeInsights.line).
+function lineThrough(start, totals, measure, at) {
+  const values = totals.map((day) => amountOf(day, measure));
+  const bends = values.flatMap((value, index) => (index === 0 || index === values.length - 1
+    || values[index - 1] !== value || value !== values[index + 1] ? [{ x: at(index), value }] : []));
+  return [{ x: start, value: 0 }, ...bends];
+}
+
+/// A chart whose lines only ever rise, as practice adds up day by day: this month's beside last month's
+/// (MonthComparison), or all practice so far (Lifetime). The trend card shows either in place of its bars.
+class RunningTotals {
+  /// The top of the chart: the most any of its lines reaches.
+  top(measure) { return Math.max(1, ...this.lines(measure).flat().map((point) => point.value)); }
+
+  /// Round amounts to rule the chart at, no more than four, each { value, label }: every 30 min, say, or every 50 cycles.
+  rules(measure) {
+    const top = this.top(measure);
+    const fits = (step) => div(top, step) <= 4;
+    let step = measure === "time" ? [60, 120, 300, 600, 900, 1800].find(fits) : undefined;
+    for (let unit = measure === "time" ? 3600 : 1; step == null; unit *= 10) step = [unit, 2 * unit, 5 * unit].find(fits);
+    return Array.from({ length: div(top, step) }, (_, index) => {
+      const value = step * (index + 1);
+      return { value, label: PracticeSeries.amount(value, measure) };
+    });
+  }
+}
+
+/// This month's practice so far beside last month's, each adding up day by day, to show whether there's more of it
+/// than there was by the same day.
+export class MonthComparison extends RunningTotals {
+  constructor(days, today, firstDay) {
+    super();
+    this.today = today;
+    /// The first day of this month, and of last month.
+    this.start = startOf("months", today);
+    this.lastStart = startOf("months", today, -1);
+    /// The days in this month.
+    this.length = startOf("months", today, 1) - this.start;
+    /// The running total at the end of each day of this month so far. Today counts once there's a practice in it,
+    /// as it isn't over.
+    const through = days.has(today) ? today : today - 1;
+    this.now = adding(days, this.start, through);
+    /// The same for every day of last month.
+    this.last = adding(days, this.lastStart, this.start - 1);
+    /// This month's days with a practice, and the days so far, from the first practice when that was this month.
+    this.practiced = Array.from({ length: today - this.start + 1 }, (_, index) => this.start + index).filter((day) => days.has(day)).length;
+    this.counted = Math.max(0, through - Math.max(this.start, firstDay ?? this.start) + 1);
+    /// Practice began this month, so there's no month to compare it with.
+    this.isFirst = firstDay != null && firstDay >= this.start && firstDay <= today;
+  }
+
+  /// The day of last month this one is compared with: as many days in, or its last.
+  get #day() { return Math.min(Math.max(this.now.length, 1), this.last.length); }
+  get #total() { return this.now.at(-1) ?? emptyTotals(); }
+  get #then() { return this.last[this.#day - 1]; }
+  get #lastTotal() { return this.last.at(-1); }
+  get #month() { return HistoryText.months[CivilDate.fromDayNumber(this.start).month - 1]; }
+  get #lastMonth() { return HistoryText.months[CivilDate.fromDayNumber(this.lastStart).month - 1]; }
+
+  /// How much more there is than by the same day last month, in cycles or in whole minutes, as the words have
+  /// them; less than nothing when there's less.
+  #lead(measure) {
+    const shown = (totals) => (measure === "cycles" ? totals.cycles : Math.round(totals.seconds / 60));
+    return shown(this.#total) - shown(this.#then);
+  }
+
+  /// The places along the chart, each with a date under it and a tooltip, and the one under way.
+  get places() { return Math.max(this.length, this.last.length); }
+  get current() { return this.today - this.start; }
+  /// What each line is, when there's more than one.
+  get names() { return this.isFirst ? [this.#month] : [this.#month, this.#lastMonth]; }
+
+  /// The lines, the one that's growing first.
+  lines(measure) {
+    return (this.isFirst ? [this.now] : [this.now, this.last])
+      .map((totals) => lineThrough(0, totals, measure, (index) => (index + 0.5) / this.places));
+  }
+
+  tick(place) { return { main: String(place + 1), sub: "" }; }
+
+  /// One place's tooltip; empty where no line has reached.
+  tooltip(place, measure) {
+    return [[this.now, this.#month], [this.isFirst ? [] : this.last, this.#lastMonth]].filter(([totals]) => place < totals.length)
+      .map(([totals, month]) => `By ${place + 1} ${month}: ${PracticeSeries.amount(amountOf(totals[place], measure), measure)}`).join("\n");
+  }
+
+  eyebrow(measure) { return `This month and last · ${MEASURES[measure].words.toLowerCase()}`; }
+
+  /// Rising when it's ahead of last month by the same day, easing when it's behind.
+  trend(measure) {
+    if (amountOf(this.#total, measure) === 0 && amountOf(this.#lastTotal, measure) === 0) return "resting";
+    if (this.isFirst || this.now.length === 0) return "beginning";
+    const lead = this.#lead(measure);
+    return lead === 0 ? "steady" : lead > 0 ? "rising" : "easing";
+  }
+
+  /// "1 hr 10 min ahead", "3 cycles behind", "Level with last month"
+  title(measure) {
+    const lead = Math.abs(this.#lead(measure));
+    const amount = PracticeSeries.amount(measure === "cycles" ? lead : lead * 60, measure);
+    return { rising: `${amount} ahead`, steady: "Level with last month", easing: `${amount} behind`,
+      beginning: this.isFirst ? "Your first month" : "A new month", resting: "Resting" }[this.trend(measure)];
+  }
+
+  /// "5 hr 30 min so far in November, against 4 hr 20 min by 18 October."
+  detail(measure) {
+    const amount = (totals) => PracticeSeries.amount(amountOf(totals, measure), measure);
+    const trend = this.trend(measure);
+    if (trend === "resting") {
+      return `${measure === "time" ? "No practice" : "No cycles completed"} this month or last. A single cycle begins again.`;
+    }
+    if (trend === "beginning") {
+      return this.isFirst ? `${amount(this.#total)} so far. From next month, the two will show side by side.`
+        : `${this.#lastMonth} came to ${amount(this.#lastTotal)}. Your next cycle begins ${this.#month}.`;
+    }
+    return `${amount(this.#total)} so far in ${this.#month}, against ${amountOf(this.#then, measure) === 0 ? "none" : amount(this.#then)} `
+      + (this.now.length >= this.last.length ? `in all of ${this.#lastMonth}.` : `by ${this.#day} ${this.#lastMonth}.`);
+  }
+
+  /// The four numbers beside the chart, each { title, value, help }.
+  summary(measure) {
+    const { words } = MEASURES[measure];
+    const amount = (totals) => (this.isFirst ? "—" : PracticeSeries.amount(amountOf(totals, measure), measure));
+    return [
+      { title: `${this.#month} so far`, value: PracticeSeries.amount(amountOf(this.#total, measure), measure), help: `${words} since 1 ${this.#month}` },
+      { title: `By ${this.#day} ${this.#lastMonth}`, value: amount(this.#then), help: `${words} last month by the same day` },
+      { title: `All of ${this.#lastMonth}`, value: amount(this.#lastTotal), help: `${words} in the whole of last month` },
+      { title: "Days practiced", value: this.counted > 0 ? `${this.practiced} of ${this.counted}` : "—",
+        help: `Days with a practice this month, of the ${HistoryText.count(this.counted, "day")} ${this.isFirst ? "since your first" : "so far"}` },
+    ];
+  }
+
+  /// The chart for screen readers.
+  spoken(measure) {
+    return `${MEASURES[measure].words}, adding up day by day. `
+      + this.summary(measure).slice(0, this.isFirst ? 1 : 3).map(({ title, value }) => `${title}: ${value}`).join("; ");
+  }
+}
+
+/// Days cut into a chart's places: one for each day for up to two weeks, then for each week, month, quarter or year,
+/// whichever is the first to make no more than fourteen.
+export class Timeline {
+  constructor(first, last) {
+    for (const scale of Object.keys(SCALES)) {
+      this.scale = scale;
+      /// The first day of each period, then the day after the last one.
+      this.bounds = [startOf(scale, first)];
+      while (this.bounds.at(-1) <= last && (this.bounds.length <= 14 || scale === "years")) {
+        this.bounds.push(startOf(scale, this.bounds.at(-1), 1));
+      }
+      if (this.bounds.at(-1) > last) break;
+    }
+  }
+
+  get count() { return this.bounds.length - 1; }
+
+  /// The period a day falls in.
+  place(day) { return Math.max(0, this.bounds.filter((start, index) => index < this.count && start <= day).length - 1); }
+
+  /// How far along the chart a day begins, or, with `share`, how far through it.
+  position(day, share = 0) {
+    const place = this.place(day);
+    const [start, end] = this.bounds.slice(place, place + 2);
+    return (place + (day - start + share) / (end - start)) / this.count;
+  }
+
+  /// The date under a place, in its shortest form.
+  tick(place) { return tickOf(this.scale, this.bounds[place], place === 0); }
+
+  /// "day by day", "week by week"
+  get pace() { return `${SCALES[this.scale].unit} by ${SCALES[this.scale].unit}`; }
+}
+
+/// All practice so far, adding up day by day since the first.
+export class Lifetime extends RunningTotals {
+  constructor(days, today, firstDay) {
+    super();
+    /// The day of the first practice.
+    this.first = Math.min(firstDay ?? today, today);
+    this.timeline = new Timeline(this.first, today);
+    /// The running total at the end of each day, from the first practice's through today.
+    this.totals = adding(days, this.first, today);
+    /// Days with a practice.
+    this.practiced = [...days.keys()].filter((day) => day <= today).length;
+    /// The last 30 days'.
+    this.recent = adding(days, today - 29, today).at(-1);
+  }
+
+  get #total() { return this.totals.at(-1); }
+
+  /// The total by the end of a period, and what the period added to it.
+  #period(place, measure) {
+    const through = (day) => (day < this.first ? 0
+      : amountOf(this.totals[Math.min(day - this.first, this.totals.length - 1)], measure));
+    const total = through(this.timeline.bounds[place + 1] - 1);
+    return { total, added: total - through(this.timeline.bounds[place] - 1) };
+  }
+
+  get places() { return this.timeline.count; }
+  get current() { return this.timeline.count - 1; }
+  get names() { return []; }
+
+  lines(measure) {
+    return [lineThrough(this.timeline.position(this.first), this.totals, measure, (index) => this.timeline.position(this.first + index, 0.5))];
+  }
+
+  tick(place) { return this.timeline.tick(place); }
+
+  tooltip(place, measure) {
+    const { total, added } = this.#period(place, measure);
+    return `${periodOf(this.timeline.scale, this.timeline.bounds[place])}: ${PracticeSeries.amount(added, measure)}\n`
+      + `In all ${place === this.current ? "so far" : "by then"}: ${PracticeSeries.amount(total, measure)}`;
+  }
+
+  eyebrow(measure) { return `Lifetime · ${MEASURES[measure].words.toLowerCase()}`; }
+
+  trend(measure) { return amountOf(this.#total, measure) > 0 ? "rising" : "resting"; }
+
+  /// All of it: "26 hr 40 min", "302 cycles"
+  title(measure) { return this.trend(measure) === "resting" ? "Resting" : PracticeSeries.amount(amountOf(this.#total, measure), measure); }
+
+  detail(measure) {
+    if (this.trend(measure) === "resting") {
+      return `${measure === "time" ? "No practice" : "No cycles completed"} yet. A single cycle begins it.`;
+    }
+    return `Since ${HistoryText.date(this.first)}: ${HistoryText.count(this.#total.practices, "practice")} on ${HistoryText.count(this.practiced, "day")}.`;
+  }
+
+  summary(measure) {
+    const { practices, cycles, seconds } = this.#total;
+    const average = measure === "cycles" ? HistoryText.cycles(practices > 0 ? div(20 * cycles + practices, 2 * practices) : 0)
+      : HistoryText.minutes(practices > 0 ? div(2 * seconds + practices, 2 * practices) : 0);
+    return [
+      { title: "Last 30 days", value: PracticeSeries.amount(amountOf(this.recent, measure), measure), help: `${MEASURES[measure].words} in the last 30 days` },
+      { title: "Average sitting", value: practices > 0 ? average : "—", help: "The total divided by the practices" },
+      { title: "Practices", value: HistoryText.grouped(practices), help: `Practices since ${HistoryText.date(this.first)}` },
+      { title: "Days practiced", value: practices > 0 ? `${HistoryText.grouped(this.practiced)} of ${HistoryText.grouped(this.totals.length)}` : "—",
+        help: `Days with a practice, of the ${HistoryText.count(this.totals.length, "day")} since your first` },
+    ];
+  }
+
+  spoken(measure) {
+    return `${MEASURES[measure].words} in all, ${this.timeline.pace}, oldest first: ` + Array.from({ length: this.places }, (_, place) =>
+      `${periodOf(this.timeline.scale, this.timeline.bounds[place])}: ${PracticeSeries.amount(this.#period(place, measure).total, measure)}`).join("; ");
+  }
+}
+
+// MARK: Habits (PracticeHabits.swift)
+
+/// One month of the calendar's year (PracticeInsights.Month): its first day, its days, its totals, and its days with
+/// a practice.
+export class Month {
+  constructor(start, length, totals, practiced) {
+    this.start = start;
+    this.length = length;
+    this.totals = totals;
+    this.practiced = practiced;
+  }
+
+  /// "Nov"; "Jan 2027" where a year begins, or a page does.
+  name(first) {
+    const { main, sub } = tickOf("months", this.start, first);
+    return sub ? `${main} ${sub}` : main;
+  }
+
+  /// What it comes to, in the calendar's short form: "5h12", "42"; empty for none.
+  figure(measure) {
+    if (measure !== "cycles") return HistoryText.compact(this.totals.seconds);
+    return this.totals.cycles > 0 ? HistoryText.grouped(this.totals.cycles) : "";
+  }
+
+  /// "November 2026: 5 hr 12 min, 42 cycles, 18 days practiced"
+  get spoken() {
+    const title = HistoryText.monthTitle(this.start);
+    if (this.practiced === 0) return `${title}: no practice`;
+    return `${title}: ${HistoryText.minutes(this.totals.seconds)}, ${HistoryText.count(this.totals.cycles, "cycle")}, ${HistoryText.count(this.practiced, "day")} practiced`;
+  }
+}
+
+/// The parts of the day as the list has them, from before dawn round to midnight and past it (Band.fromDawn).
+export const DAY_PARTS = Object.freeze({
+  earlyMorning: { title: "Early morning", hours: "4–7 am" },
+  morning: { title: "Morning", hours: "7 am–noon" },
+  afternoon: { title: "Afternoon", hours: "noon–5 pm" },
+  evening: { title: "Evening", hours: "5–9 pm" },
+  night: { title: "Night", hours: "9 pm–midnight" },
+  lateNight: { title: "Late night", hours: "midnight–4 am" },
+});
+
+/// How long sittings run in each part of the day, over the last twelve weeks (PracticeInsights.Sittings).
+export class Sittings {
+  /// A part of the day is compared once it has this many sittings: one long one doesn't make a habit.
+  static enough = 3;
+
+  /// `totals`: the practices begun in each part of the day, by its name: their time, count and cycles.
+  constructor(totals) { this.totals = totals; }
+
+  /// Its average sitting, in seconds; null without one.
+  average(band) {
+    const { seconds, practices } = this.totals[band];
+    return practices > 0 ? div(2 * seconds + practices, 2 * practices) : null;
+  }
+
+  /// "32 min", or "—"
+  value(band) { return this.average(band) == null ? "—" : HistoryText.minutes(this.average(band)); }
+
+  /// "14 sittings"; empty for none.
+  count(band) { return this.totals[band].practices > 0 ? HistoryText.count(this.totals[band].practices, "sitting") : ""; }
+
+  /// Its bar, against the longest, 0 to 1.
+  length(band) {
+    const longest = Math.max(...BANDS.map((other) => this.average(other) ?? 0));
+    return longest > 0 ? (this.average(band) ?? 0) / longest : 0;
+  }
+
+  /// The parts of the day with enough sittings, and which of them have the longest and the shortest.
+  get #compared() { return Object.keys(DAY_PARTS).filter((band) => this.totals[band].practices >= Sittings.enough); }
+  get #most() { return this.#compared.reduce((most, band) => (most != null && this.average(band) <= this.average(most) ? most : band), null); }
+  get #least() { return this.#compared.reduce((least, band) => (least != null && this.average(band) >= this.average(least) ? least : band), null); }
+
+  /// The part of the day with the longest sittings; null until two can be compared, or when they're within a
+  /// twentieth of each other.
+  get longest() {
+    const [most, least] = [this.#most, this.#least];
+    return most != null && (this.average(most) - this.average(least)) * 20 > this.average(most) ? most : null;
+  }
+
+  /// What the bars say: "You sit longest in the early morning: 32 min on average, against 18 min in the evening."
+  get note() {
+    const [most, least] = [this.#most, this.#least];
+    if (most == null) return "Practice a few more times, and when you sit longest will show here.";
+    if (this.#compared.length === 1) return `You sit ${this.value(most)} on average ${PHRASES[most]}.`;
+    if (this.longest == null) return `You sit about as long whatever the time of day, ${this.value(most)} on average.`;
+    return `You sit longest ${PHRASES[most]}: ${this.value(most)} on average, against ${this.value(least)} ${PHRASES[least]}.`;
+  }
+
+  /// The sittings the averages are from.
+  get source() {
+    const count = BANDS.reduce((sum, band) => sum + this.totals[band].practices, 0);
+    return `Averages over ${HistoryText.count(count, "sitting")}, by when each began.`;
+  }
+
+  /// One row, for its tooltip and screen readers: "Early morning, 4–7 am: 32 min on average over 14 sittings"
+  spoken(band) {
+    const { title, hours } = DAY_PARTS[band];
+    return `${title}, ${hours}: ${this.average(band) == null ? "no practice" : `${this.value(band)} on average over ${this.count(band)}`}`;
+  }
+}
+
+/// Each step's average time in a cycle, period by period since the first practice whose step times were kept
+/// (PracticeInsights.StepTrend).
+export class StepTrend {
+  constructor(records, today) {
+    this.today = today;
+    const timed = records.filter((record) => record.steps && record.cycles > 0 && record.time.dayNumber <= today);
+    this.timeline = new Timeline(timed.reduce((first, record) => Math.min(first, record.time.dayNumber), today), today);
+    /// Each period's time in each of the five steps, over its cycles whose step times were kept.
+    this.seconds = Array.from({ length: this.timeline.count }, () => STAGES.map(() => 0));
+    this.cycles = Array(this.timeline.count).fill(0);
+    for (const record of timed) {
+      const place = this.timeline.place(record.time.dayNumber);
+      this.cycles[place] += record.cycles;
+      record.steps.forEach((time, step) => { this.seconds[place][step] += time; });
+    }
+    /// The periods with a cycle in them.
+    this.known = this.cycles.flatMap((cycles, place) => (cycles > 0 ? [place] : []));
+  }
+
+  get isEmpty() { return this.known.length === 0; }
+  /// "August"; and "in November", "on 18 Nov"
+  get #first() { return nameOf(this.timeline.scale, this.timeline.bounds[this.known[0]], this.today); }
+  get #last() { return whenOf(this.timeline.scale, this.timeline.bounds[this.known.at(-1)], this.today); }
+
+  /// A step's average in one period, in seconds; null without a cycle.
+  average(step, place) {
+    const cycles = this.cycles[place];
+    return cycles > 0 ? div(2 * this.seconds[place][step] + cycles, 2 * cycles) : null;
+  }
+
+  /// A step's averages, the first period's to the last's.
+  #averages(step) { return this.known.map((place) => this.average(step, place)); }
+  #change(step) { return this.#averages(step).at(-1) - this.#averages(step)[0]; }
+
+  /// A step's average now: "1:02".
+  now(step) { return this.isEmpty ? "—" : TimeText.brief(this.#averages(step).at(-1)); }
+
+  /// And how that's changed since the first: "+0:18", "−0:04", "same".
+  difference(step) {
+    if (this.known.length < 2) return "";
+    const change = this.#change(step);
+    return change === 0 ? "same" : `${change > 0 ? "+" : "−"}${TimeText.brief(Math.abs(change))}`;
+  }
+
+  /// A step's line, { x, y } from 0 to 1: how far along the chart each period is, and how high. Every step's is drawn
+  /// to one scale, about its own middle, so the one that changed most is the one that moves most; a change of less
+  /// than a tenth of the longest step stays small.
+  line(step) {
+    if (this.isEmpty) return [];
+    const all = STAGES.map((_, index) => this.#averages(index));
+    const reach = Math.max(1, ...all.map((values) => Math.max(...values) - Math.min(...values)), Math.max(...all.flat()) / 10);
+    const middle = (Math.max(...all[step]) + Math.min(...all[step])) / 2;
+    return this.known.map((place, index) => ({ x: (place + 0.5) / this.timeline.count, y: 0.5 + (all[step][index] - middle) / reach }));
+  }
+
+  /// Which step has grown the most, or else shortened the most, or that they all have, each by at least half as much;
+  /// a twentieth either way is much the same.
+  get note() {
+    if (this.isEmpty) return "Finish a cycle in the app, and how you spend it will show here.";
+    if (this.known.length < 2) {
+      return `This is your first ${SCALES[this.timeline.scale].unit} of step times. From the next, how each step changes will show here.`;
+    }
+    const changes = STAGES.map((_, step) => this.#change(step));
+    const told = (step, verb) =>
+      `Step ${step + 1} has ${verb} the most since ${this.#first}: ${TimeText.brief(this.#averages(step)[0])} to ${this.now(step)} a cycle.`;
+    const cycle = (place) => TimeText.brief(div(2 * this.seconds[place].reduce((sum, time) => sum + time, 0) + this.cycles[place], 2 * this.cycles[place]));
+    const whole = `since ${this.#first}: a cycle took ${cycle(this.known[0])} then, and ${cycle(this.known.at(-1))} ${this.#last}.`;
+    const matters = (step) => Math.abs(changes[step]) * 20 > this.#averages(step)[0];
+    const [most, least] = [Math.max(...changes), Math.min(...changes)];
+    if (most > 0 && matters(changes.indexOf(most))) return least * 2 >= most ? `Every step has grown ${whole}` : told(changes.indexOf(most), "grown");
+    if (least < 0 && matters(changes.indexOf(least))) return most * 2 <= least ? `Every step has shortened ${whole}` : told(changes.indexOf(least), "shortened");
+    return `Much the same ${whole}`;
+  }
+
+  /// What the numbers at the end of each row are.
+  get source() {
+    return this.known.length < 2 ? `Average times ${this.#last}.` : `Average times ${this.#last}, and the change since ${this.#first}.`;
+  }
+
+  /// One place on a step's line: "November 2026: 1:02 a cycle"
+  tooltip(step, place) {
+    const average = this.average(step, place);
+    return `${periodOf(this.timeline.scale, this.timeline.bounds[place])}: ${average == null ? "no step times" : `${TimeText.brief(average)} a cycle`}`;
+  }
+
+  /// A step's row for screen readers: "1:20 a cycle in November, +0:18 since August"
+  spoken(step) {
+    if (this.isEmpty) return "no step times";
+    const now = `${this.now(step)} a cycle ${this.#last}`;
+    return this.known.length < 2 ? now : `${now}, ${this.difference(step)} since ${this.#first}`;
+  }
+}
+
+/// What the history says, as the journey screen shows it: totals, streaks and personal bests, the trend over
+/// recent weeks, the time a cycle and each of its steps takes, and the hours of the week the practitioner
+/// tends to practice.
 export class PracticeInsights {
-  static weeksShown = 12;
-  static daysShown = 30;
-  static monthsShown = 12;
+  /// The step times are the last 30 days'.
+  static stepDays = 30;
   /// The hours of the week are read from the last twelve weeks.
   static rhythmDays = 84;
 
-  constructor(history, today, firstWeekday) {
+  /// Weeks begin on Monday, on every device, whatever its region says. 0 is Sunday.
+  static firstWeekday = 1;
+
+  constructor(history, today) {
     this.today = today;
-    this.firstWeekday = ((firstWeekday % 7) + 7) % 7;
     const days = new Map();
     const all = emptyTotals();
     const heat = Array.from({ length: 7 }, () => Array(24).fill(0));
     let rhythmPractices = 0;
+    const sittings = Object.fromEntries(BANDS.map((band) => [band, emptyTotals()]));
     const amritVela = new Set();
+    const stepSeconds = STAGES.map(() => 0);
+    let stepCycles = 0;
+    let untimedCycles = 0;
+    let longest = null;
+    let fullest = null;
     for (const record of history.records) {
       const day = record.time.dayNumber;
       if (!days.has(day)) days.set(day, emptyTotals());
@@ -540,15 +1257,35 @@ export class PracticeInsights {
       if (day >= today - PracticeInsights.rhythmDays + 1 && day <= today) {
         heat[CivilDate.weekday(day)][record.time.hour] += record.seconds;
         rhythmPractices += 1;
+        const band = sittings[bandOf(record.time.hour)];
+        band.seconds += record.seconds;
+        band.practices += 1;
+        band.cycles += record.cycles;
       }
       if (day >= today - 29 && day <= today && (record.time.hour === 3 || record.time.hour === 4)) amritVela.add(day);
+      if (day >= today - PracticeInsights.stepDays + 1 && day <= today) {
+        if (record.steps && record.cycles > 0) {
+          record.steps.forEach((seconds, step) => { stepSeconds[step] += seconds; });
+          stepCycles += record.cycles;
+        } else untimedCycles += record.cycles;
+      }
+      if (record.seconds > 0 && record.seconds >= (longest?.seconds ?? 0)) longest = record;
+      if (record.cycles > 0 && record.cycles >= (fullest?.cycles ?? 0)) fullest = record;
     }
+    /// Each step's time over the last 30 days, and its average over the whole practice.
+    this.stepTimes = new StepTimes(stepSeconds, stepCycles, untimedCycles);
+    this.stepTrend = new StepTrend(history.records, today);
+    /// The practice with the most time, and the one with the most cycles; the latest of them on a tie.
+    this.longestSitting = longest;
+    this.fullestSitting = fullest;
     this.days = days;
     this.all = all;
     /// Seconds practiced in practices begun in each hour of each weekday, over the last twelve weeks:
     /// heat[weekday][hour], Sunday first.
     this.heat = heat;
     this.rhythmPractices = rhythmPractices;
+    /// How long sittings run in each part of the day, over the same weeks.
+    this.sittings = new Sittings(sittings);
     /// Mornings of the last 30 with a practice begun between 3 and 5 am.
     this.amritVelaMornings = amritVela.size;
     this.firstDay = history.records.length
@@ -568,19 +1305,6 @@ export class PracticeInsights {
     this.previous7 = span(today - 13, today - 7);
     this.last30 = span(today - 29, today);
     this.previous30 = span(today - 59, today - 30);
-    const count = (from, to, field) => {
-      let sum = 0;
-      for (let day = from; day <= to; day += 1) sum += days.get(day)?.[field] ?? 0;
-      return sum;
-    };
-    this.recent28 = span(today - 27, today);
-    this.previous28 = span(today - 55, today - 28);
-    this.recentCycles28 = count(today - 27, today, "cycles");
-    this.previousCycles28 = count(today - 55, today - 28, "cycles");
-    /// The time practiced in the last four weeks against the four before; and the cycles completed.
-    this.trend = trendOf(this.recent28, this.previous28);
-    this.cycleTrend = trendOf(this.recentCycles28, this.previousCycles28);
-
     // A streak lives on through today until the day is over.
     let streak = 0;
     for (let day = days.has(today) ? today : today - 1; days.has(day); day -= 1) streak += 1;
@@ -588,47 +1312,85 @@ export class PracticeInsights {
     let best = 0;
     let run = 0;
     let previous = null;
+    /// The first and last days of the longest streak.
+    this.bestStreakDays = null;
     for (const active of [...days.keys()].sort((a, b) => a - b)) {
       run = previous != null && active === previous + 1 ? run + 1 : 1;
+      if (run >= best) this.bestStreakDays = [active - run + 1, active];
       best = Math.max(best, run);
       previous = active;
     }
     this.bestStreak = best;
 
-    const thisWeek = this.weekStart(today);
-    /// The first day of each of the last twelve weeks, oldest first; the last is this week.
-    this.weekStarts = Array.from({ length: PracticeInsights.weeksShown },
-      (_, index) => thisWeek - 7 * (PracticeInsights.weeksShown - 1 - index));
-    this.weekTotals = this.weekStarts.map((start) => span(start, start + 6));
+    const weeks = new Map();
+    for (const [day, totals] of days) {
+      const start = PracticeInsights.weekStart(day);
+      const week = weeks.get(start) ?? emptyTotals();
+      week.seconds += totals.seconds;
+      week.cycles += totals.cycles;
+      week.practices += totals.practices;
+      weeks.set(start, week);
+    }
+    /// The first day of the week with the most practice, and what it held; the latest on a tie.
+    this.bestWeek = null;
+    this.bestWeekTotals = emptyTotals();
+    for (const [start, totals] of weeks) {
+      if (totals.seconds > 0 && (totals.seconds > this.bestWeekTotals.seconds
+          || (totals.seconds === this.bestWeekTotals.seconds && start > this.bestWeek))) {
+        this.bestWeek = start;
+        this.bestWeekTotals = totals;
+      }
+    }
 
-    // Each period runs to the day before the next begins; the last, to the end of its week or month.
-    const current = CivilDate.fromDayNumber(today);
-    const monthStarts = Array.from({ length: PracticeInsights.monthsShown }, (_, index) => {
-      const month = current.year * 12 + current.month - 1 - (PracticeInsights.monthsShown - 1 - index);
-      return CivilDate.dayNumber(div(month, 12), (month % 12) + 1, 1);
-    });
-    const nextMonth = current.month === 12 ? CivilDate.dayNumber(current.year + 1, 1, 1)
-      : CivilDate.dayNumber(current.year, current.month + 1, 1);
+    // Today counts toward the trend once there's a practice in it, as it isn't over.
+    const through = days.has(today) ? today : today - 1;
     const firstDay = this.firstDay;
-    const series = (scale, starts, end) => {
-      const ends = [...starts.slice(1).map((start) => start - 1), end];
+    /// This month's practice so far beside last month's, and all practice so far.
+    this.months = new MonthComparison(days, today, firstDay);
+    this.lifetime = new Lifetime(days, today, firstDay);
+    /// A chart for each span.
+    this.series = SPANS.map((chartSpan) => {
+      const { scale, count } = chartSpan;
+      // The chart's periods, with the one before them: where each begins, and the day it ends.
+      const starts = Array.from({ length: count + 1 }, (_, index) => startOf(scale, today, index - count));
+      const ends = starts.map((_, index) => startOf(scale, today, index + 1 - count) - 1);
+      const totals = starts.map((start, index) => {
+        const sum = emptyTotals();
+        for (let day = start; day <= ends[index]; day += 1) {
+          const totals = days.get(day);
+          if (totals) for (const field of Object.keys(sum)) sum[field] += totals[field];
+        }
+        return sum;
+      });
+      // The trend line begins with the period of the first practice, so it starts out by that bar.
+      const levels = starts.map(() => null);
+      if (firstDay != null && firstDay <= through) {
+        const decay = 0.5 ** (1 / SCALES[scale].halfLife);
+        let [seconds, cycles, weight, day] = [0, 0, 0, startOf(scale, firstDay)];
+        starts.forEach((start, index) => {
+          if (ends[index] < firstDay) return;
+          for (; day <= Math.min(ends[index], through); day += 1) {
+            seconds = seconds * decay + (days.get(day)?.seconds ?? 0);
+            cycles = cycles * decay + (days.get(day)?.cycles ?? 0);
+            weight = weight * decay + 1;
+          }
+          const length = ends[index] - start + 1;
+          levels[index] = { seconds: (seconds / weight) * length, cycles: (cycles / weight) * length };
+        });
+      }
       // From the period with the first practice; none when there's no practice yet.
       let counted = 0;
       if (firstDay != null && firstDay <= today) {
-        let index = 0;
-        starts.forEach((start, position) => { if (start <= firstDay) index = position; });
-        counted = starts.length - index;
+        let first = 1;
+        starts.forEach((start, index) => { if (index > 0 && start <= firstDay) first = index; });
+        counted = count - first + 1;
       }
-      return new TrendSeries(scale, starts, starts.map((start, index) => span(start, ends[index])),
-        starts.map((start, index) => count(start, ends[index], "cycles")),
-        starts.map((start, index) => count(start, ends[index], "practices")), counted);
-    };
-    /// Each of the last 30 days, of the last 12 weeks, and of the last 12 months.
-    this.series = [
-      series("days", Array.from({ length: PracticeInsights.daysShown }, (_, index) => today - (PracticeInsights.daysShown - 1) + index), today),
-      series("weeks", this.weekStarts, thisWeek + 6),
-      series("months", monthStarts, nextMonth - 1),
-    ];
+      const shown = totals.slice(1);
+      return new PracticeSeries({
+        span: chartSpan, starts: starts.slice(1), counted, levels: levels.slice(1), before: levels[0],
+        seconds: shown.map((sum) => sum.seconds), cycles: shown.map((sum) => sum.cycles), practices: shown.map((sum) => sum.practices),
+      });
+    });
 
     // The part of the day with the most practice, and the waking part with the least.
     const bands = Object.fromEntries(BANDS.map((band) => [band, 0]));
@@ -655,23 +1417,65 @@ export class PracticeInsights {
       this.quietIsQuiet = quiet != null && bands[quiet] * 100 <= bands[peak] * 15;
     }
 
-    // The 90th percentile of the last year's days with practice, and never under a minute.
-    const year = [...days].filter(([day]) => day >= today - 364 && day <= today).map(([, totals]) => totals.seconds)
-      .sort((a, b) => a - b);
-    /// The daily time that shows in full gold: most days of the last year with practice reach it.
-    this.fullDay = year.length ? Math.max(60, year[div(9 * year.length + 9, 10) - 1]) : 0;
+    // The 90th percentile of the last year's days with practice, and never under a minute or a cycle.
+    const year = [...days].filter(([day]) => day >= today - 364 && day <= today).map(([, totals]) => totals);
+    const most = (amounts, least) => (amounts.length === 0 ? 0
+      : Math.max(least, amounts.sort((a, b) => a - b)[div(9 * amounts.length + 9, 10) - 1]));
+    /// The daily time, and the daily cycles, that show in full gold: most days of the last year with practice reach
+    /// them.
+    this.fullDay = most(year.map((totals) => totals.seconds), 60);
+    this.fullCycles = most(year.map((totals) => totals.cycles), 1);
     this.mostHeat = Math.max(0, ...heat.flat());
   }
 
   totals(day) { return this.days.get(day) ?? emptyTotals(); }
 
-  seriesFor(scale) { return this.series.find((series) => series.scale === scale); }
+  /// The chart for one of SPANS, by its id.
+  seriesFor(id) { return this.series.find((series) => series.span.id === id); }
 
-  /// How brightly a day shows on the calendar, from 0 (no practice) to 4 (a full day).
-  level(day) {
-    const { seconds } = this.totals(day);
-    if (seconds <= 0 || this.fullDay <= 0) return 0;
-    return seconds >= this.fullDay ? 4 : 1 + div(3 * seconds, this.fullDay);
+  /// The running total one of CHARTS shows, by its id; null for the charts of days, weeks and months.
+  running(id) { return { "this-month": this.months, lifetime: this.lifetime }[id] ?? null; }
+
+  /// How brightly a day shows on the calendar, from 0 (no practice) to 4 (a full day), by its time or its cycles.
+  level(day, measure = "time") {
+    const amount = amountOf(this.totals(day), measure);
+    const full = measure === "cycles" ? this.fullCycles : this.fullDay;
+    if (amount <= 0 || full <= 0) return 0;
+    return amount >= full ? 4 : 1 + div(3 * amount, full);
+  }
+
+  /// The twelve months that end `pages` years before this one, oldest first.
+  year(pages = 0) {
+    return Array.from({ length: 12 }, (_, index) => {
+      const start = startOf("months", this.today, index - 11 - 12 * pages);
+      const end = startOf("months", start, 1);
+      const active = Array.from({ length: end - start }, (_, day) => this.totals(start + day)).filter((day) => day.practices > 0);
+      const sum = emptyTotals();
+      for (const day of active) for (const field of Object.keys(sum)) sum[field] += day[field];
+      return new Month(start, end - start, sum, active.length);
+    });
+  }
+
+  /// The page of the year a month falls on, counting back from this one.
+  yearPage(month) {
+    const index = (day) => { const date = CivilDate.fromDayNumber(day); return date.year * 12 + date.month; };
+    return div(Math.max(0, index(this.today) - index(month)), 12);
+  }
+
+  /// "Last 12 months", then "Dec 2024 – Nov 2025"
+  yearTitle(pages) {
+    if (pages <= 0) return "Last 12 months";
+    const name = (offset) => {
+      const { year, month } = CivilDate.fromDayNumber(startOf("months", this.today, offset - 12 * pages));
+      return `${HistoryText.months[month - 1].slice(0, 3)} ${year}`;
+    };
+    return `${name(-11)} – ${name(0)}`;
+  }
+
+  /// Under the year: "62 days practiced · 26 hr 40 min"
+  static yearSummary(months, measure) {
+    const [days, amount] = [months.reduce((sum, month) => sum + month.practiced, 0), months.reduce((sum, month) => sum + amountOf(month.totals, measure), 0)];
+    return `${HistoryText.count(days, "day")} practiced · ${PracticeSeries.amount(amount, measure)}`;
   }
 
   /// How brightly an hour of the week shows, from 0 to 4 (the hour with the most practice).
@@ -681,11 +1485,11 @@ export class PracticeInsights {
     return 1 + div(3 * seconds, this.mostHeat);
   }
 
-  /// The day this week begins.
-  weekStart(day) { return day - ((CivilDate.weekday(day) - this.firstWeekday + 7) % 7); }
+  /// The Monday of a day's week.
+  static weekStart(day) { return weekStart(day); }
 
   /// The seven weekdays in calendar order, starting with the first.
-  get weekdayOrder() { return Array.from({ length: 7 }, (_, index) => (this.firstWeekday + index) % 7); }
+  static weekdayOrder = Array.from({ length: 7 }, (_, index) => (PracticeInsights.firstWeekday + index) % 7);
 
   // MARK: Words
 
@@ -706,35 +1510,39 @@ export class PracticeInsights {
     return this.currentStreak >= this.bestStreak ? "Your longest yet" : `Best: ${HistoryText.count(this.bestStreak, "day")}`;
   }
 
+  /// The most so far, each { title, value, detail }: the longest sitting, the most cycles in one, the best week,
+  /// and the longest streak.
+  get bests() {
+    const bests = [];
+    const on = (day) => (day === this.today ? "Today" : HistoryText.mediumDate(day));
+    const { longestSitting, fullestSitting, bestWeek, bestWeekTotals, bestStreakDays } = this;
+    if (longestSitting) {
+      bests.push({ title: "Longest sitting", value: HistoryText.minutes(longestSitting.seconds),
+        detail: `${on(longestSitting.time.dayNumber)} · ${HistoryText.count(longestSitting.cycles, "cycle")}` });
+    }
+    if (fullestSitting) {
+      bests.push({ title: "Most in a sitting", value: HistoryText.count(fullestSitting.cycles, "cycle"),
+        detail: `${on(fullestSitting.time.dayNumber)} · ${HistoryText.minutes(fullestSitting.seconds)}` });
+    }
+    if (bestWeek != null) {
+      const week = bestWeek === PracticeInsights.weekStart(this.today) ? "This week so far" : `Week of ${HistoryText.mediumDate(bestWeek)}`;
+      bests.push({ title: "Best week", value: HistoryText.minutes(bestWeekTotals.seconds),
+        detail: `${week} · ${HistoryText.count(bestWeekTotals.cycles, "cycle")}` });
+    }
+    if (bestStreakDays) {
+      const [first, last] = bestStreakDays;
+      const length = last - first + 1;
+      const going = this.currentStreak > 0 && length === this.currentStreak && last >= this.today - 1;
+      bests.push({ title: "Longest streak", value: HistoryText.count(length, "day"),
+        detail: going ? `Since ${HistoryText.mediumDate(first)}, and still going` : HistoryText.dates(first, last) });
+    }
+    return bests;
+  }
+
   /// Total practice time divided by completed cycles in practices begun today or in the six
   /// preceding calendar days. Includes manual and ended-early practices; no cycles means no average.
   get averageCycleSeconds() {
     return this.last7Cycles > 0 ? Math.round(this.last7 / this.last7Cycles) : null;
-  }
-
-  trendFor(measure) { return measure === "time" ? this.trend : this.cycleTrend; }
-
-  /// What the trend card counts: "Trend · time practiced".
-  static trendEyebrow(measure) { return measure === "time" ? "Trend · time practiced" : "Trend · cycles completed"; }
-
-  trendTitle(measure) {
-    return { rising: "Rising", steady: "Steady", easing: "Easing off", beginning: "Beginning", resting: "Resting" }[this.trendFor(measure)];
-  }
-
-  /// The last four weeks against the four before, saying what's counted.
-  trendDetail(measure) {
-    const [recent, previous] = measure === "time" ? [this.recent28, this.previous28] : [this.recentCycles28, this.previousCycles28];
-    const amount = measure === "time" ? `${HistoryText.minutes(recent)} practiced` : `${HistoryText.count(recent, "cycle")} completed`;
-    const before = measure === "time" ? HistoryText.minutes(previous) : String(previous);
-    const trend = this.trendFor(measure);
-    if (trend === "rising" || trend === "easing") {
-      const change = Math.round((Math.abs(recent - previous) / previous) * 100);
-      return `${amount} in the last 4 weeks, ${recent > previous ? "up" : "down"} ${change}% from ${before} in the 4 weeks before.`;
-    }
-    if (trend === "steady") return `${amount} in the last 4 weeks, about the same as the ${before} in the 4 weeks before.`;
-    if (trend === "beginning") return `${amount} in the last 4 weeks, and none in the 4 weeks before. Keep going, and your trend will show here.`;
-    return measure === "time" ? "No practice in the last 8 weeks. A single cycle begins again."
-      : "No cycles completed in the last 8 weeks. A single cycle begins again.";
   }
 
   /// A few plain sentences about when the practitioner practices, and when they might.
@@ -743,6 +1551,8 @@ export class PracticeInsights {
       return ["Practice a few more times, and the hours you favor will show here."];
     }
     const notes = [`You practice most ${PHRASES[this.peak]}, especially on ${HistoryText.weekdays[this.busiestWeekday]}s.`];
+    const { longest } = this.sittings;
+    if (longest != null) notes.push(`You sit longest ${PHRASES[longest]}, ${this.sittings.value(longest)} on average.`);
     notes.push(this.quiet != null && this.quietIsQuiet ? SUGGESTIONS[this.quiet] : "Your practice is spread across the day.");
     if (this.amritVelaMornings > 0) notes.push(`Amrit vela, 3 to 5 am: ${this.amritVelaMornings} of the last 30 mornings.`);
     return notes;
@@ -773,7 +1583,8 @@ export const HistoryText = {
     const minutes = Math.round(Math.max(0, seconds) / 60);
     if (minutes === 0) return seconds > 0 ? "< 1 min" : "0 min";
     if (minutes < 60) return `${minutes} min`;
-    return minutes % 60 === 0 ? `${div(minutes, 60)} hr` : `${div(minutes, 60)} hr ${minutes % 60} min`;
+    const hours = HistoryText.grouped(div(minutes, 60));
+    return minutes % 60 === 0 ? `${hours} hr` : `${hours} hr ${minutes % 60} min`;
   },
 
   /// The shortest form, for a calendar day beside its cycles: "45m", "2h10", "2h"; "<1m" for a few
@@ -785,9 +1596,21 @@ export const HistoryText = {
     return minutes % 60 === 0 ? `${div(minutes, 60)}h` : `${div(minutes, 60)}h${String(minutes % 60).padStart(2, "0")}`;
   },
 
+  /// "1 cycle", "3 cycles", "1,200 cycles"
   count(number, singular) {
-    return `${number} ${singular}${number === 1 ? "" : "s"}`;
+    return `${HistoryText.grouped(number)} ${singular}${number === 1 ? "" : "s"}`;
   },
+
+  /// "1,200": thousands set apart.
+  grouped(number) {
+    return number >= 1000 ? `${HistoryText.grouped(div(number, 1000))},${String(number % 1000).padStart(3, "0")}` : String(number);
+  },
+
+  /// "3.4 cycles", "3 cycles", "1 cycle"
+  cycles(tenths) { return `${HistoryText.decimal(tenths)} cycle${tenths === 10 ? "" : "s"}`; },
+
+  /// "3.4", "3"
+  decimal(tenths) { return tenths % 10 === 0 ? String(div(tenths, 10)) : `${div(tenths, 10)}.${tenths % 10}`; },
 
   /// "18 November 2026"
   date(day) {
@@ -807,10 +1630,16 @@ export const HistoryText = {
     return `${date} ${HistoryText.months[month - 1].slice(0, 3)}`;
   },
 
-  /// "Nov 2026"
-  shortMonth(day) {
-    const { year, month } = CivilDate.fromDayNumber(day);
-    return `${HistoryText.months[month - 1].slice(0, 3)} ${year}`;
+  /// "18 Nov 2026"
+  mediumDate(day) { return `${HistoryText.shortDate(day)} ${CivilDate.fromDayNumber(day).year}`; },
+
+  /// "18 Nov 2026", "5–10 Oct 2026", "28 Sep – 3 Oct 2026", "28 Dec 2025 – 3 Jan 2026"
+  dates(first, last) {
+    const [start, end] = [first, last].map(CivilDate.fromDayNumber);
+    if (first === last) return HistoryText.mediumDate(first);
+    if (start.year !== end.year) return `${HistoryText.mediumDate(first)} – ${HistoryText.mediumDate(last)}`;
+    if (start.month !== end.month) return `${HistoryText.shortDate(first)} – ${HistoryText.mediumDate(last)}`;
+    return `${start.day}–${HistoryText.mediumDate(last)}`;
   },
 
   /// "November 2026"

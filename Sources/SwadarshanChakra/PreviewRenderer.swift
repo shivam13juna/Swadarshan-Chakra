@@ -34,7 +34,8 @@ enum PreviewRenderer {
                     ("menu-bar", 420, 64),
                     ("journey", 1440, 900), ("compact-journey", 1024, 640), ("wide-journey", 2560, 1440),
                     ("compact-journey-busy", 1024, 900),
-                    ("journey-full", 1440, 2240), ("compact-journey-full", 1024, 2760), ("wide-journey-full", 2560, 1800),
+                    ("journey-full", 1440, 2000), ("compact-journey-full", 1024, 1840), ("wide-journey-full", 1920, 2000),
+                    ("months-journey-full", 1440, 1800), ("compact-lifetime-journey-full", 1024, 1700),
                     ("journey-empty", 1440, 900), ("ready-empty", 1440, 900), ("manual-practice", 520, 560),
                     ("account-welcome", 480, 406), ("account-migration", 480, 698),
                     ("account-synced", 480, 336), ("account-settings", 480, 568),
@@ -65,15 +66,20 @@ enum PreviewRenderer {
                         root = AnyView(AccountPanel(data: data, image: artwork.brandIcon, selected: .constant(Set(records.map(\.id))),
                             initiallyExpanded: name == "account-settings", action: { _ in }).frame(width: width, height: height).background(Palette.panel))
                     } else if name.hasSuffix("journey-full") {
-                        // The whole history at once: a practice open, its table, and the three trend charts.
-                        // The compact one opens a practice kept before each cycle's times were.
+                        // The whole history at once: a practice open, its table, and the patterns below; or, for the
+                        // months and the lifetime, each card's other view. The compact one opens a practice kept
+                        // before each cycle's times were.
                         let records = model.history.records
-                        let open = name == "compact-journey-full"
-                            ? records.last { $0.cycleSteps == nil && $0.cycles > 1 }?.id : records.last?.id
-                        let padding: CGFloat = name == "compact-journey-full" ? 24 : 32
-                        root = AnyView(JourneyView(model: model, width: width - 2 * padding, compact: name.hasPrefix("compact"),
-                                                   expandedOnAppear: open,
-                                                   measureOnAppear: name == "wide-journey-full" ? .cycles : nil)
+                        let opening: JourneyOpening
+                        switch name {
+                        case "compact-journey-full": opening = .init(expanded: records.last { $0.cycleSteps == nil && $0.cycles > 1 }?.id)
+                        case "wide-journey-full": opening = .init(expanded: records.last?.id, measure: .cycles, chart: .span(.twelveWeeks))
+                        case "months-journey-full": opening = .init(chart: .months, year: .time, stepsOverTime: true, sittings: true)
+                        case "compact-lifetime-journey-full": opening = .init(measure: .cycles, chart: .lifetime, year: .cycles, stepsOverTime: true, sittings: true)
+                        default: opening = .init(expanded: records.last?.id)
+                        }
+                        let padding: CGFloat = name.hasPrefix("compact") ? 24 : 32
+                        root = AnyView(JourneyView(model: model, width: min(width - 2 * padding, 1424), compact: name.hasPrefix("compact"), opening: opening)
                             .padding(padding).frame(width: width, height: height, alignment: .top).background(Palette.background))
                     } else if name == "manual-practice" {
                         root = AnyView(ManualPracticeView(model: model, onSave: { _ in }).frame(width: width, height: height).background(Palette.panel))
@@ -200,14 +206,16 @@ enum PreviewRenderer {
             let date = CivilDate(dayNumber: day)
             let start = String(format: "%04d-%02d-%02dT%02d:%02d:%02d+05:30", date.year, date.month, date.day,
                                hour, random(60), random(60))
-            // The last three weeks keep each cycle's step times, a little uneven, each cycle's total as planned;
-            // earlier practices were kept before they were.
-            let shifts = [18, -12, 7, -20, 7]
-            let rows = today - day < 21 ? (0..<cycles).map { cycle in
-                (0..<5).map { step in perStep + shifts[(step + cycle + records.count) % 5] }
-            } : nil
-            let steps = rows.map { rows in (0..<5).map { step in rows.reduce(0) { $0 + $1[step] } } }
-                ?? Array(repeating: cycles * perStep, count: 5)
+            // Each step takes its own share of the time, the fourth more of it as the weeks go by and the second
+            // less, and a little more or less each cycle, each cycle's total as planned. Only the last three weeks
+            // keep each cycle's times, as practices do since 1.8.4.
+            let drift = (97 - (today - day)) / 5
+            let shifts = [18, -12, 7, -20, 7], leanings = [-14, 14 - drift, -4, 12 + drift, -8]
+            let cycleSteps = (0..<cycles).map { cycle in
+                (0..<5).map { step in perStep + leanings[step] * perStep / 60 + shifts[(step + cycle + records.count) % 5] }
+            }
+            let rows = today - day < 21 ? cycleSteps : nil
+            let steps = (0..<5).map { step in cycleSteps.reduce(0) { $0 + $1[step] } }
             records.append(PracticeRecord(id: "sample-\(records.count + 1)", start: PracticeTime(start)!,
                                           seconds: cycles * 5 * perStep, cycles: cycles, planned: cycles, timing: .perStep,
                                           steps: steps, cycleSteps: rows, device: device)!)
@@ -240,11 +248,11 @@ enum PreviewRenderer {
         let setupScreens = ["ready", "compact-ready", "invalid", "long-duration", "zero-duration",
                             "total-time", "compact-total-time", "total-time-too-short", "freestyle", "compact-freestyle",
                             "journey", "compact-journey", "compact-journey-busy", "wide-journey", "journey-empty", "ready-empty",
-                            "journey-full", "compact-journey-full", "wide-journey-full"]
+                            "journey-full", "compact-journey-full", "wide-journey-full", "months-journey-full", "compact-lifetime-journey-full"]
         // Every capture starts from a new install's settings: freestyle, one cycle, a minute per step entered.
         UserDefaults.standard.removePersistentDomain(forName: "com.swadarshan.chakra.previews")
         let defaults = UserDefaults(suiteName: "com.swadarshan.chakra.previews")!
-        // Every capture shows the same history, on the same day, with weeks that begin on Monday.
+        // Every capture shows the same history, on the same day.
         var history = name.hasSuffix("-empty") ? PracticeHistory() : sampleHistory
         if name == "compact-journey-busy" {
             // A three-digit cycle total exercises the calendar's narrow-cell fallback; nearby
@@ -282,7 +290,7 @@ enum PreviewRenderer {
                 finished = record.id
             }
             return .init(defaults: defaults, automaticTicks: automaticTicks, initialEngine: initialEngine,
-                         store: .memory(kept), clock: { sampleNow }, firstWeekday: 1, finishedPracticeID: finished)
+                         store: .memory(kept), clock: { sampleNow }, finishedPracticeID: finished)
         }
         if name.hasPrefix("ending-") {
             var engine = SessionEngine(introductionDuration: name == "ending-card" ? 3 : 0)

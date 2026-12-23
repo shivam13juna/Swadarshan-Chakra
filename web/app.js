@@ -8,7 +8,7 @@ import {
 import {
   CivilDate, PracticeHistory, PracticeInsights, HistoryReadError, HistoryText, practiceTimeAt, todayNumber,
   recordFromEngine, isWorthKeeping, isCompleted, importSummary, readErrorMessage,
-  manuallyAddedRecord, averageSecondsPerStep, practiceTimeText, cycleRows,
+  manuallyAddedRecord, averageSecondsPerStep, practiceTimeText, cycleRows, MEASURES, SPANS, CHARTS, DAY_PARTS,
 } from "./history.js";
 
 const MAXIMUM_UNOBSERVED_GAP = 2.5;
@@ -79,16 +79,6 @@ let account = null;
 let accountBusy = false;
 const pendingHistorySaves = new Map();
 let writingHistory = false;
-/// The locale's first day of the week (0 is Sunday); Monday where the browser doesn't say.
-const firstWeekday = (() => {
-  try {
-    const locale = new Intl.Locale(navigator.language || "en");
-    const info = locale.getWeekInfo?.() ?? locale.weekInfo;
-    if (Number.isInteger(info?.firstDay)) return info.firstDay % 7;
-  } catch { /* Monday, then. */ }
-  return 1;
-})();
-
 function readHistory() {
   const text = storage.read(HISTORY_KEY);
   if (text == null) return null;
@@ -103,8 +93,8 @@ function readHistory() {
 }
 
 let history = readHistory() ?? new PracticeHistory();
-let insights = new PracticeInsights(history, todayNumber(), firstWeekday);
-const refreshInsights = () => { insights = new PracticeInsights(history, todayNumber(), firstWeekday); };
+let insights = new PracticeInsights(history, todayNumber());
+const refreshInsights = () => { insights = new PracticeInsights(history, todayNumber()); };
 
 /// Changes the history as it's stored now, so a practice saved in another tab is never written over.
 /// Where the browser keeps nothing, the history lasts for this visit.
@@ -798,6 +788,7 @@ function renderOverview() {
   if (shownPhase !== engine.phase) {
     shownPhase = engine.phase;
     journeyState.month = null;
+    journeyState.yearsBack = 0;
     journeyState.selected = null;
     journeyState.visible = 5;
     journeyState.expanded = null;
@@ -873,8 +864,11 @@ const trendArrow = byId("trend-arrow");
 const rhythmNotes = byId("rhythm-notes");
 const backupMenu = byId("backup-menu");
 /// A null selection shows recent sessions across all dates, with today's month on the calendar.
-/// `measure`: what the trend counts, "time" or "cycles".
-const journeyState = { month: null, selected: null, visible: 5, expanded: null, measure: "time" };
+/// `measure` and `span`: what the trend shows, one of MEASURES, and over which days, weeks or months, or as which
+/// running total, one of CHARTS. `calendar`: a "month", or the "year" `yearsBack` from this one, its days shaded by
+/// `yearMeasure`. `steps`: the "recent" 30 days, or "over" time. `rhythm`: "when" one practices, or for how "long".
+const journeyState = { month: null, selected: null, visible: 5, expanded: null, measure: "time", span: SPANS[0].id,
+  calendar: "month", yearsBack: 0, yearMeasure: "time", steps: "recent", rhythm: "when" };
 
 // MARK: Practice completed elsewhere
 
@@ -942,6 +936,7 @@ manualForm.addEventListener("submit", async event => {
     manualError.hidden = false;
     return;
   }
+  journeyState.calendar = "month";
   journeyState.month = CivilDate.dayNumber(record.time.year, record.time.month, 1);
   journeyState.selected = record.time.dayNumber;
   const records = [...history.recordsOn(record.time.dayNumber)].reverse();
@@ -958,7 +953,7 @@ manualForm.addEventListener("submit", async event => {
 const tiles = Object.fromEntries(["today", "week", "month", "average"].map((name) =>
   [name, { value: byId(`tile-${name}`), detail: byId(`tile-${name}-detail`) }]));
 
-for (const weekday of insights.weekdayOrder) {
+for (const weekday of PracticeInsights.weekdayOrder) {
   byId("calendar-weekdays").append(make("span", "", HistoryText.weekdays[weekday].slice(0, 3)));
 }
 
@@ -1012,41 +1007,99 @@ function fitCalendarCells() {
   for (const [cell, compact] of layouts) cell.classList.toggle("is-compact", compact);
 }
 
-/// The trend's three charts (JourneyView's trendChart): a title, the bars, the first, middle and current
-/// periods under them, and four numbers.
-const trendCharts = insights.series.map((series) => {
-  const box = make("div", "trend-series");
-  box.dataset.scale = series.scale;
-  const title = make("p", "trend-series-title", series.title);
-  const plot = make("div", "trend-plot");
-  const chart = make("div", "trend-chart");
-  chart.setAttribute("role", "img");
-  const bars = series.starts.map(() => {
-    const bar = make("div", "trend-bar");
-    chart.append(bar);
-    return bar;
+/// A switch between two or three views of a card (ViewSwitch): a button for each { value, title, help }, which sets
+/// one of journeyState's keys. Returns what marks the one shown, of those on offer.
+function makeSwitch(id, key, choices) {
+  const buttons = choices.map(({ value, title, help }) => {
+    const button = make("button", "", title);
+    button.type = "button";
+    button.dataset.action = "switch-view";
+    button.dataset.key = key;
+    button.dataset.value = value;
+    button.title = help;
+    return button;
   });
-  const labels = make("div", "trend-labels");
-  labels.setAttribute("aria-hidden", "true");
-  const marks = [make("span"), make("span"), make("span")];
-  labels.append(...marks);
-  plot.append(chart, labels);
-  const stats = make("dl", "trend-stats");
-  const numbers = Array.from({ length: 4 }, () => {
-    const item = make("div");
-    const name = make("dt");
-    const value = make("dd");
-    item.append(name, value);
-    stats.append(item);
-    return { item, name, value };
-  });
-  box.append(title, plot, stats);
-  byId("trend-charts").append(box);
-  return { scale: series.scale, title, chart, bars, marks, numbers };
+  byId(id).append(...buttons);
+  return (shown, offered = () => true) => {
+    for (const button of buttons) {
+      button.setAttribute("aria-pressed", String(button.dataset.value === shown));
+      button.hidden = !offered(button.dataset.value);
+    }
+  };
+}
+
+/// What each switch shows again once it's changed.
+const switched = { measure: renderTrend, calendar: renderCalendar, yearMeasure: renderCalendar, steps: renderStepTimes, rhythm: renderRhythm };
+function switchView(key, value) {
+  if (key === "calendar" && value === "year" && journeyState.calendar !== "year") {
+    journeyState.yearsBack = insights.yearPage(journeyState.month ?? insights.today);
+  }
+  journeyState[key] = value;
+  switched[key]();
+}
+
+const showCalendarView = makeSwitch("calendar-view", "calendar", [
+  { value: "month", title: "Month", help: "Show one month, day by day" },
+  { value: "year", title: "Year", help: "Show twelve months at a glance" }]);
+const showYearMeasure = makeSwitch("year-measure", "yearMeasure", ["time", "cycles"].map((value) =>
+  ({ value, title: MEASURES[value].title, help: `Shade the days by their ${MEASURES[value].title.toLowerCase()}` })));
+const showMeasure = makeSwitch("trend-measure", "measure", Object.entries(MEASURES).map(([value, { title, help }]) => ({ value, title, help })));
+const showStepsView = makeSwitch("step-times-view", "steps", [
+  { value: "recent", title: "Last 30 days", help: "Show each step's average time and its share of the last 30 days" },
+  { value: "over", title: "Over time", help: "Show how each step's time has changed since your first practice" }]);
+const showRhythmView = makeSwitch("rhythm-view", "rhythm", [
+  { value: "when", title: "When", help: "Show the hours of the week you practice" },
+  { value: "long", title: "How long", help: "Show how long you sit in each part of the day" }]);
+
+/// The trend's drop-down (JourneyView's chartMenu).
+const trendSpan = byId("trend-span");
+trendSpan.append(...CHARTS.map(({ title, charts }) => {
+  const group = make("optgroup");
+  group.label = title;
+  group.append(...charts.map((chart) => new Option(chart.title, chart.id)));
+  return group;
+}));
+trendSpan.addEventListener("change", () => {
+  journeyState.span = trendSpan.value;
+  renderTrend();
+});
+
+/// Where the time goes (StepTimesCard): each step's bar, average and share, or its line, average now and change.
+const stepRows = STAGES.map((stage) => {
+  const row = make("li");
+  const title = make("span", "step-title", stage.title);
+  title.lang = "hi";
+  title.title = `Step ${stage.id}: ${stageLabel(stage)}`;
+  const track = make("span", "step-track");
+  track.setAttribute("aria-hidden", "true");
+  const bar = make("span", "step-bar");
+  const line = make("span", "step-line");
+  track.append(bar, line);
+  const average = make("span", "step-average");
+  const share = make("span", "step-share");
+  row.append(make("span", "step-number", pad2(stage.id)), title, track, average, share);
+  byId("step-times-list").append(row);
+  return { bar, line, average, share };
+});
+
+/// How long sittings run in each part of the day (SittingRows).
+const sittingRows = Object.entries(DAY_PARTS).map(([band, { title, hours }]) => {
+  const row = make("li");
+  const name = make("span", "sitting-name");
+  name.append(make("span", "", title), make("span", "sitting-hours", hours));
+  const track = make("span", "step-track");
+  track.setAttribute("aria-hidden", "true");
+  const bar = make("span", "step-bar");
+  track.append(bar);
+  const average = make("span", "step-average");
+  const count = make("span", "sitting-count");
+  row.append(name, track, average, count);
+  byId("sittings-list").append(row);
+  return { band, row, bar, average, count };
 });
 
 const heatMap = byId("heat-map");
-const heatCells = insights.weekdayOrder.map((weekday) => {
+const heatCells = PracticeInsights.weekdayOrder.map((weekday) => {
   heatMap.append(make("span", "heat-label", HistoryText.weekdays[weekday].slice(0, 3)));
   return Array.from({ length: 24 }, (_, hour) => {
     const cell = make("span", "heat-cell");
@@ -1111,20 +1164,74 @@ function renderJourney() {
   setTile("average", insights.averageCycleSeconds == null ? "—" : TimeText.duration(insights.averageCycleSeconds),
     "Per cycle · last 7 days");
   byId("average-cycle").title = `Total practice time divided by all ${insights.last7Cycles} completed cycles in the last 7 days, including today`;
-  setText(byId("history-streak"), `Current streak: ${insights.streakValue} · Best: ${HistoryText.count(insights.bestStreak, "day")}`);
+  setText(byId("history-streak"), `Current streak: ${insights.streakValue}`);
   renderCalendar();
   renderSessions();
+  renderBests();
   renderTrend();
+  renderStepTimes();
   renderRhythm();
 }
 
+/// One month, or the year at a glance.
 function renderCalendar() {
+  const year = journeyState.calendar === "year";
+  showCalendarView(journeyState.calendar);
+  for (const id of ["calendar-weekdays", "calendar-days", "day-detail"]) byId(id).hidden = year;
+  for (const id of ["year", "year-foot"]) byId(id).hidden = !year;
+  for (const [button, which] of [[previousMonth, "Previous"], [nextMonth, "Next"]]) {
+    button.title = `${which} ${journeyState.calendar}`;
+    button.setAttribute("aria-label", button.title);
+  }
+  if (year) renderYear();
+  else renderMonth();
+}
+
+/// Twelve months, each with its name, what it comes to, and its days shaded as the month's are (YearGrid).
+function renderYear() {
+  const { yearsBack, yearMeasure, selected } = journeyState;
+  const { today } = insights;
+  const months = insights.year(yearsBack);
+  setText(calendarMonth, insights.yearTitle(yearsBack));
+  previousMonth.disabled = (insights.firstDay ?? today) >= months[0].start;
+  nextMonth.disabled = yearsBack <= 0;
+  showYearMeasure(yearMeasure);
+  setText(byId("year-summary"), PracticeInsights.yearSummary(months, yearMeasure));
+  byId("year").dataset.measure = yearMeasure;
+  byId("year").replaceChildren(...months.map((month, index) => {
+    const end = month.start + month.length;
+    const button = make("button", today >= month.start && today < end ? "year-month is-current" : "year-month");
+    button.type = "button";
+    button.dataset.action = "open-month";
+    button.dataset.month = String(month.start);
+    // Months before the first practice stay quiet, and open nothing.
+    button.disabled = end <= (insights.firstDay ?? today);
+    button.title = month.spoken;
+    button.setAttribute("aria-label", month.spoken);
+    const head = make("span", "year-head");
+    head.append(make("span", "", month.name(index === 0)), make("span", "year-figure", month.figure(yearMeasure)));
+    const days = make("span", "year-days");
+    for (let day = month.start; day < end; day += 1) {
+      const cell = make("span", "year-day");
+      if (day === month.start) cell.style.gridColumnStart = String(((CivilDate.weekday(day) - PracticeInsights.firstWeekday + 7) % 7) + 1);
+      if (day <= today) cell.dataset.level = String(insights.level(day, yearMeasure));
+      cell.classList.toggle("is-future", day > today);
+      cell.classList.toggle("is-today", day === today);
+      cell.classList.toggle("is-selected", day === selected);
+      days.append(cell);
+    }
+    button.append(head, days);
+    return button;
+  }));
+}
+
+function renderMonth() {
   const today = insights.today;
   const current = CivilDate.fromDayNumber(today);
   const first = journeyState.month ?? CivilDate.dayNumber(current.year, current.month, 1);
   const shown = CivilDate.fromDayNumber(first);
   const length = CivilDate.daysInMonth(shown.month, shown.year);
-  const leading = (CivilDate.weekday(first) - insights.firstWeekday + 7) % 7;
+  const leading = (CivilDate.weekday(first) - PracticeInsights.firstWeekday + 7) % 7;
   const earliest = CivilDate.fromDayNumber(insights.firstDay ?? today);
   const selected = journeyState.selected;
   setText(calendarMonth, `${HistoryText.months[shown.month - 1]} ${shown.year}`);
@@ -1213,14 +1320,24 @@ function renderSessions() {
   setText(count, `${Math.min(records.length, journeyState.visible)} of ${HistoryText.count(records.length, "session")} · Most recent first`);
 }
 
-/// In the current month show recent sessions; in another, pick its last day with practice, or its first.
-function stepMonth(months) {
+/// A month, or a year, on or back.
+function turnCalendar(pages) {
+  if (journeyState.calendar === "year") {
+    journeyState.yearsBack = Math.max(0, journeyState.yearsBack - pages);
+    renderCalendar();
+    return;
+  }
   const current = CivilDate.fromDayNumber(journeyState.month ?? insights.today);
-  const index = current.year * 12 + current.month - 1 + months;
-  const year = Math.floor(index / 12);
-  const month = (index % 12) + 1;
-  const first = CivilDate.dayNumber(year, month, 1);
+  const index = current.year * 12 + current.month - 1 + pages;
+  showMonth(CivilDate.dayNumber(Math.floor(index / 12), (index % 12) + 1, 1));
+}
+
+/// Turns the calendar to a month. In the current one show recent sessions; in another, pick its last day with
+/// practice, or its first.
+function showMonth(first) {
+  const { year, month } = CivilDate.fromDayNumber(first);
   const today = CivilDate.fromDayNumber(insights.today);
+  journeyState.calendar = "month";
   journeyState.month = first;
   journeyState.visible = 5;
   journeyState.expanded = null;
@@ -1236,40 +1353,214 @@ function stepMonth(months) {
   renderJourney();
 }
 
-/// What the trend counts, how the last four weeks went, and each chart's bars and numbers: this period's
-/// bar dimmer, as it isn't over.
+/// Personal bests (BestsCard): a title, the value, and when it was.
+function renderBests() {
+  byId("bests-list").replaceChildren(...insights.bests.map(({ title, value, detail }) => {
+    const item = make("div");
+    item.append(make("dt", "", title), make("dd", "best-value", value), make("dd", "best-detail", detail));
+    return item;
+  }));
+}
+
+/// The trend card (JourneyView's trendCard): what it shows and what that comes to, then the chart and its numbers.
 function renderTrend() {
-  const measure = journeyState.measure;
-  setText(byId("trend-eyebrow"), PracticeInsights.trendEyebrow(measure));
-  for (const button of document.querySelectorAll('[data-action="trend-measure"]')) {
-    button.setAttribute("aria-pressed", String(button.dataset.measure === measure));
+  const { span } = journeyState;
+  const running = insights.running(span);
+  // A time per cycle doesn't add up, so the running totals show the time instead, until there's a trend again.
+  const measure = running && journeyState.measure === "pace" ? "time" : journeyState.measure;
+  const series = running ?? insights.seriesFor(span);
+  const trend = series.trend(measure);
+  setText(byId("trend-eyebrow"), running ? running.eyebrow(measure) : MEASURES[measure].eyebrow);
+  showMeasure(measure, (offered) => !running || offered !== "pace");
+  trendSpan.value = span;
+  setText(byId("trend-title"), running ? running.title(measure) : series.trendTitle(measure));
+  setText(byId("trend-detail"), running ? running.detail(measure) : series.trendDetail(measure));
+  trendArrow.setAttribute("d", TREND_ARROWS[trend]);
+  byId("trend-key").hidden = running != null || trend === "resting";
+  byId("trend-note").title = running ? "" : series.trendHelp;
+  const names = running?.names ?? [];
+  byId("trend-names").hidden = names.length < 2;
+  byId("trend-names").replaceChildren(...names.map((name) => make("li", "", name)));
+
+  const chart = byId("trend-chart");
+  chart.setAttribute("aria-label", series.spoken(measure));
+  chart.replaceChildren(...(running ? runningChart(running, measure) : barChart(series, measure)));
+  if (running) {
+    renderTicks(byId("trend-ticks"), Array.from({ length: running.places }, (_, place) => running.tick(place)), running.current,
+      { least: names.length ? 13 : 22 });
+  } else {
+    renderTicks(byId("trend-ticks"), series.starts.map((_, index) => series.tick(index)), series.starts.length - 1,
+      { figures: series.starts.map((_, index) => series.figure(index, measure)), inline: series.scale !== "days", least: span === "30-days" ? 13 : 22 });
   }
-  setText(byId("trend-title"), insights.trendTitle(measure));
-  setText(byId("trend-detail"), insights.trendDetail(measure));
-  trendArrow.setAttribute("d", TREND_ARROWS[insights.trendFor(measure)]);
-  for (const { scale, title, chart, bars, marks, numbers } of trendCharts) {
-    const series = insights.seriesFor(scale);
-    const values = series.values(measure);
-    const most = Math.max(1, ...values);
-    setText(title, series.title);
-    bars.forEach((bar, index) => {
-      const value = values[index];
-      bar.classList.toggle("is-empty", value === 0);
-      bar.classList.toggle("is-current", index === bars.length - 1);
-      bar.style.height = value === 0 ? "2px" : `max(4px, ${(100 * value) / most}%)`;
-      bar.title = series.bar(index, measure);
-    });
-    series.labels.forEach((label, index) => setText(marks[index], label));
-    chart.setAttribute("aria-label", series.spoken(measure));
-    series.summary(measure).forEach((stat, index) => {
-      setText(numbers[index].name, stat.title);
-      setText(numbers[index].value, stat.value);
-      numbers[index].item.title = stat.help;
-    });
+  byId("trend-stats").replaceChildren(...series.summary(measure).map(({ title, value, help }) => {
+    const item = make("div");
+    item.title = help;
+    item.append(make("dt", "", title), make("dd", "", value));
+    return item;
+  }));
+}
+
+/// A bar for each day, week or month, this period's dimmer as it isn't over, with the trend line over them
+/// (TrendChart).
+function barChart(series, measure) {
+  const values = series.values(measure);
+  const top = series.top(measure);
+  return [...values.map((value, index) => {
+    const slot = make("div", index === values.length - 1 ? "trend-slot is-current" : "trend-slot");
+    slot.title = series.tooltip(index, measure);
+    const bar = make("div", "trend-bar");
+    bar.style.height = value === 0 ? "0" : `max(3px, ${(100 * value) / top}%)`;
+    slot.append(bar);
+    return slot;
+  }), ...trendLine(series.trendLine(measure), top)];
+}
+
+/// Lines in hundredths of a chart, each [class, path], so they stretch with it while their thickness stays the same;
+/// and a dot on one.
+const at = (x, y) => `${x.toFixed(3)} ${y.toFixed(3)}`;
+function drawing(paths) {
+  const lines = document.createElementNS(SVG, "svg");
+  lines.setAttribute("class", "chart-lines");
+  lines.setAttribute("viewBox", "0 0 100 100");
+  lines.setAttribute("preserveAspectRatio", "none");
+  lines.append(...paths.map(([name, path]) => {
+    const line = document.createElementNS(SVG, "path");
+    line.setAttribute("class", name);
+    line.setAttribute("d", path);
+    return line;
+  }));
+  return lines;
+}
+function dotAt(name, [x, y]) {
+  const dot = make("span", name);
+  dot.style.left = `${x}%`;
+  dot.style.top = `${y}%`;
+  return dot;
+}
+const straight = (points) => points.map(([x, y], index) => `${index === 0 ? "M" : "L"}${at(x, y)}`).join("");
+
+/// The trend line over the bars (TrendLine): through the middle of each bar's place, curving between them and
+/// never past them; and a dot where it is now. A dark edge keeps it clear of the gold.
+function trendLine(levels, top) {
+  const points = levels.flatMap((level, index) =>
+    (level == null ? [] : [[(100 * (index + 0.5)) / levels.length, 100 - (100 * level) / top]]));
+  if (points.length === 0) return [];
+  let path = `M${at(...points[0])}`;
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const [[x, y], [nextX, nextY]] = [points[index], points[index + 1]];
+    path += `Q${at(x, y)} ${at((x + nextX) / 2, (y + nextY) / 2)}`;
+  }
+  path += `L${at(...points.at(-1))}`;
+  return [drawing(points.length > 1 ? [["trend-line-edge", path], ["trend-line-stroke", path]] : []), dotAt("trend-now", points.at(-1))];
+}
+
+/// A running total (RunningChart): the line that's growing in gold, over a wash of it, and last month's in gray
+/// behind; round amounts ruled across, named at the left, where the lines are still low.
+function runningChart(running, measure) {
+  const top = running.top(measure);
+  const rules = running.rules(measure).map(({ value, label }) => {
+    const rule = make("div", "trend-rule");
+    rule.style.top = `${100 - (100 * value) / top}%`;
+    rule.append(make("span", "", label));
+    return rule;
+  });
+  const lines = running.lines(measure).map((points) => points.map(({ x, value }) => [100 * x, 100 - (100 * value) / top]));
+  const paths = lines.map((points, index) => [index === 0 ? "running-now" : "running-before", straight(points)]).reverse();
+  const [now] = lines;
+  const slots = Array.from({ length: running.places }, (_, place) => {
+    const slot = make("div", "trend-slot is-place");
+    slot.title = running.tooltip(place, measure);
+    return slot;
+  });
+  return [...rules, drawing([["running-area", `${straight(now)}L${at(now.at(-1)[0], 100)}Z`], ...paths]), ...slots,
+    ...lines.map((points, index) => [index === 0 ? "running-dot" : "running-dot is-before", points]).reverse()
+      .flatMap(([name, points]) => (points.length > 1 ? [dotAt(name, points.at(-1))] : []))];
+}
+
+/// The dates under a chart's places, the current one's brighter; then what each place comes to, for a chart that says
+/// (ChartTicks). `inline`: a date may go on one line. `least`: the room one needs, for a month's name or a day's number.
+function renderTicks(host, dates, current, { figures = [], inline = true, least = 22 } = {}) {
+  Object.assign(host.dataset, { current, inline, least });
+  host.replaceChildren(...dates.map(({ main, sub }, index) => {
+    const tick = make("div", index === current ? "trend-tick is-current" : "trend-tick");
+    const date = make("span", "trend-date");
+    date.append(make("span", "trend-main", main), make("span", "trend-sub", sub));
+    tick.append(date);
+    if (figures.some(Boolean)) tick.append(make("span", "trend-figure", figures[index]));
+    return tick;
+  }));
+  fitTicks(host);
+}
+
+/// Each date on one line where there's room, and no more of them than fit, counting back from the current one; and
+/// what the places come to only where those stay apart.
+function fitTicks(host) {
+  const ticks = [...host.children];
+  const slot = host.clientWidth / ticks.length;
+  if (!(slot > 0)) return;
+  const { current, inline, least } = host.dataset;
+  host.classList.toggle("is-inline", inline === "true" && slot >= 48);
+  host.classList.toggle("is-tight", slot < 36);
+  const every = Math.max(1, Math.ceil(Number(least) / slot));
+  ticks.forEach((tick, index) => tick.classList.toggle("is-left-out", (Number(current) - index) % every !== 0));
+}
+
+/// Where the time went, step by step: the last 30 days', or how each step has changed (StepTimesCard).
+function renderStepTimes() {
+  const over = journeyState.steps === "over";
+  const times = over ? insights.stepTrend : insights.stepTimes;
+  showStepsView(journeyState.steps);
+  setText(byId("step-times-note"), times.note);
+  const list = byId("step-times-list");
+  list.classList.toggle("is-over-time", over);
+  list.hidden = times.isEmpty;
+  byId("step-times-source").hidden = times.isEmpty;
+  byId("step-dates").hidden = times.isEmpty || !over;
+  if (times.isEmpty) return;
+  setText(byId("step-times-source"), times.source);
+  stepRows.forEach(({ bar, line, average, share }, step) => {
+    bar.hidden = over;
+    line.hidden = !over;
+    if (over) line.replaceChildren(...stepLine(times, step));
+    else bar.style.width = times.seconds[step] === 0 ? "0" : `max(3px, ${100 * times.length(step)}%)`;
+    setText(average, over ? times.now(step) : times.average(step));
+    setText(share, over ? times.difference(step) : times.share(step));
+  });
+  if (over) {
+    const { timeline } = times;
+    renderTicks(byId("step-ticks"), Array.from({ length: timeline.count }, (_, place) => timeline.tick(place)), timeline.count - 1, { inline: false });
   }
 }
 
+/// A step's line, a dot for each day, week or month with a cycle in it, the last one's larger.
+function stepLine(trend, step) {
+  const points = trend.line(step).map(({ x, y }) => [100 * x, 100 - 100 * y]);
+  const slots = Array.from({ length: trend.timeline.count }, (_, place) => {
+    const slot = make("span", "step-slot");
+    slot.title = trend.tooltip(step, place);
+    return slot;
+  });
+  return [drawing([["step-stroke", straight(points)]]), ...slots,
+    ...points.map((point, index) => dotAt(index === points.length - 1 ? "step-dot is-now" : "step-dot", point))];
+}
+
+/// When the practitioner practices, by the hours of the week; or how long they sit, by the part of the day.
 function renderRhythm() {
+  const long = journeyState.rhythm === "long";
+  showRhythmView(journeyState.rhythm);
+  setText(byId("rhythm-title"), `${long ? "How long you sit" : "When you practice"} · last 12 weeks`);
+  byId("rhythm").hidden = long;
+  byId("sittings").hidden = !long;
+  const { sittings } = insights;
+  setText(byId("sittings-note"), sittings.note);
+  setText(byId("sittings-source"), sittings.source);
+  for (const { band, row, bar, average, count } of sittingRows) {
+    row.title = sittings.spoken(band);
+    row.classList.toggle("is-empty", sittings.average(band) == null);
+    bar.style.width = sittings.length(band) === 0 ? "0" : `max(3px, ${100 * sittings.length(band)}%)`;
+    setText(average, sittings.value(band));
+    setText(count, sittings.count(band));
+  }
   for (const { cell, weekday, hour } of heatCells) cell.dataset.level = String(insights.heatLevel(weekday, hour));
   const notes = insights.rhythmNotes;
   rhythmNotes.replaceChildren(...notes.map((note) => make("li", "", note)));
@@ -1282,12 +1573,7 @@ const timeRows = byId("time-rows");
 const timeAll = byId("time-all");
 let shownSummary = null;
 
-/// Like the practiced time, without the leading zero of the minutes ("1:05", "0:38"), so the numbers
-/// stay clear of each other in narrow columns.
-function clock(seconds) {
-  const text = TimeText.elapsed(seconds);
-  return text.length === 5 && text.startsWith("0") ? text.slice(1) : text;
-}
+const clock = TimeText.brief;
 
 /// One row of a table: its name, then its values, the last two being its average and its total.
 function tableRow(name, values) {
@@ -1735,8 +2021,14 @@ document.addEventListener("click", (event) => {
     case "cancel-manual": manualDialog.close(); break;
     case "export-backup": backupMenu.open = false; exportHistory(); break;
     case "import-backup": backupMenu.open = false; importFile.click(); break;
-    case "previous-month": stepMonth(-1); break;
-    case "next-month": stepMonth(1); break;
+    case "previous-month": turnCalendar(-1); break;
+    case "next-month": turnCalendar(1); break;
+    case "open-month":
+      showMonth(Number(button.dataset.month));
+      // The month's button has gone with the year: carry on from the switch above it.
+      byId("calendar-view").firstElementChild.focus({ preventScroll: true });
+      calendarMonth.scrollIntoView({ block: "nearest" });
+      break;
     case "select-day":
       journeyState.selected = Number(button.dataset.day);
       journeyState.visible = 5;
@@ -1751,10 +2043,7 @@ document.addEventListener("click", (event) => {
       renderJourney();
       byId("sessions-title").focus({ preventScroll: true });
       break;
-    case "trend-measure":
-      journeyState.measure = button.dataset.measure;
-      renderTrend();
-      break;
+    case "switch-view": switchView(button.dataset.key, button.dataset.value); break;
     case "more-practices":
       journeyState.visible += 5;
       renderSessions();
@@ -2049,6 +2338,8 @@ render();
 new ResizeObserver(() => layoutOrbit()).observe(orbit);
 new ResizeObserver(fitFirstScreen).observe(views.overview);
 new ResizeObserver(fitCalendarCells).observe(byId("calendar-days"));
+const tickRows = new ResizeObserver((entries) => { for (const { target } of entries) fitTicks(target); });
+for (const id of ["trend-ticks", "step-ticks"]) tickRows.observe(byId(id));
 document.fonts.ready.then(fitCalendarCells);
 
 // Fetch the full pictures once the page is idle, unless the visitor has asked to save data.

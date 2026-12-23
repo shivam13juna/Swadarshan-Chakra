@@ -126,6 +126,13 @@ public enum TimeText {
         clock(Int(floor(max(0, seconds) + 0.001)))
     }
 
+    /// elapsed(_:) without the leading zero of the minutes ("1:05", "0:38"), so numbers stay clear of each
+    /// other in the narrow columns of a table and under a chart's bars.
+    public static func brief(_ seconds: TimeInterval) -> String {
+        let text = elapsed(seconds)
+        return text.count == 5 && text.hasPrefix("0") ? String(text.dropFirst()) : text
+    }
+
     public static func duration(_ seconds: TimeInterval) -> String {
         let whole = Int(max(0, seconds))
         if whole < 60 { return "\(whole) sec" }
