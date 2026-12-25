@@ -101,6 +101,11 @@ enum CoreCheckRunner {
             ("Freestyle steps", suite.testFreestyleStepsLastUntilThePractitionerMovesOn),
             ("Freestyle pauses never count", suite.testFreestylePausesNeverCountAsPractice),
             ("Freestyle preferences", suite.testFreestylePreferencesKeepTheTimeLastEntered),
+            ("Freestyle cycles have no number to plan", suite.testFreestyleCyclesHaveNoNumberToPlan),
+            ("Freestyle cycles go on until they are ended", suite.testFreestyleCyclesGoOnUntilTheyAreEnded),
+            ("Freestyle cycles end between cycles, losing nothing", suite.testFreestyleCyclesEndBetweenCyclesLosingNothing),
+            ("Freestyle cycles stop at the most a practice holds", suite.testFreestyleCyclesStopAtTheMostAPracticeHolds),
+            ("Freestyle cycles preferences", suite.testFreestyleCyclesPreferencesKeepTheNumberLastEntered),
             ("Space from a pause resumes and moves on", suite.testSpaceFromAPauseResumesAndMovesOn),
             ("Going back gives a step a fresh sitting", suite.testGoingBackGivesTheStepAFreshSitting),
             ("Going back across a cycle", suite.testGoingBackAcrossACycleUndoesItsCompletion),
@@ -131,6 +136,7 @@ enum CoreCheckRunner {
             ("History: files that aren't backups", history.testFilesThatArentBackups),
             ("History: practices from the engine", history.testPracticesFromTheEngine),
             ("History: unfinished cycles never enter totals", history.testUnfinishedCyclesNeverEnterHistory),
+            ("History: freestyle cycles", history.testFreestyleCyclesInHistory),
             ("History: words and numbers", history.testWordsAndNumbers)
         ]
         for (name, test) in cases {

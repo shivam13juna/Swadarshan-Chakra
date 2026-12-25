@@ -22,7 +22,7 @@
 
 Swadarshan Chakra guides you through five consecutive forms of spiritual self-awareness, one at a time. Each form's picture fills your screen while you contemplate it. When its time is up, the hand on the cycle of ages turns to where the next form stands, and the next form begins. After the fifth, the circle starts again. One pass through all five forms is a **cycle**. At the end, you can see how you spent your time, step by step and cycle by cycle. Every practice is kept, and **your journey**, below setup and every finished practice, shows how your practice is growing: a calendar of your days and their cycles, your trend, and the hours you tend to practice.
 
-You choose how many cycles to practice and how much time to give them. The app keeps time, so you don't have to. Or practice freestyle, with no timer at all.
+You choose how many cycles to practice and how much time to give them. The app keeps time, so you don't have to. Or practice freestyle: with no timer, with no set number of cycles, or with neither.
 
 No Mac, or nothing to install? The same practice runs in any modern browser at **[swadarshan-chakra.web.app](https://swadarshan-chakra.web.app)**, on a computer or a phone. Your settings and your practice history stay in that browser, and a backup file carries your history between the browser and the Mac app. There is also [an Android app](#on-an-android-phone), steered by swipes and the volume keys.
 
@@ -79,17 +79,20 @@ Swadarshan Chakra lives in your **menu bar** as a small gold chakra, with the nu
 
 <img src="docs/screenshots/total-time.jpg" width="320" align="right" alt="The practice panel set to 10 minutes of total time for 3 cycles, which gives 40 seconds per step">
 
-**Cycles:** anywhere from 1 to 108.
+**Cycles:** click the drop-down to choose how you'd like to set them.
 
-**Time:** click the drop-down to choose how you'd like to set it.
+- **Number of cycles** is anywhere from 1 to 108.
+- **Freestyle cycles** are for when you don't know how many it will be. One follows another until you end the practice, with [**End after this cycle**](#2-meditate).
+
+**Time** has a drop-down of its own.
 
 - **Time per step** gives every form the time you enter.<br>*1 minute per step → 5 minutes per cycle.*
-- **Total time** is the time you have for the whole practice, shared equally by every step.<br>*10 minutes for 3 cycles → 40 seconds per step.*
+- **Total time** is the time you have for the whole practice, shared equally by every step.<br>*10 minutes for 3 cycles → 40 seconds per step.*<br>It needs a number of cycles to share the time among. Choose freestyle cycles and it becomes the same time per step.
 - **Freestyle**, the default, has no countdown. Stay with each form as long as you like, and press <kbd>Space</kbd>, or click the right half of the screen, for the next. <kbd>Esc</kbd> pauses practice-time tracking until you resume.
 
 With a timer, **Show countdown bar** puts a thin bar along the bottom of each step to show how much of its time is left. Untick it if you'd rather not see it.
 
-Clicking a field selects its whole value, so you can type the new one straight away. The panel shows what your choice works out to. Press **Begin meditation** (or <kbd>Return</kbd>). Setup opens in Freestyle; if you begin with a timer instead, that's remembered for next time, along with your cycles and the time you entered.
+Clicking a field selects its whole value, so you can type the new one straight away. The panel shows what your choice works out to. Press **Begin meditation** (or <kbd>Return</kbd>). Setup opens in Freestyle with one cycle; begin with a timer, or with freestyle cycles, and that's remembered for next time, along with the number and the time you last entered.
 
 **Today**, at the top of the screen, shows how long you've practiced today and how many cycles. Click it, or scroll down, for [your journey](#your-journey).
 
@@ -99,15 +102,15 @@ Clicking a field selects its whole value, so you can type the new one straight a
 
 Each step fills your screen, as in [the five steps](#the-five-steps) above.
 
-- The current **cycle** and **step** are in the top-left corner. The form's name and the time remaining are at the bottom.
+- The current **cycle** and **step** are in the top-left corner. The form's name and the time remaining are at the bottom. Freestyle cycles have no total to show: only *Cycle 03*, and *2 cycles completed*.
 - The screen stays on from **Begin** until the practice ends, paused or not, on the Mac, in the browser, and on Android, so a long step never ends with the display going dark. Switch away, or hide the page, and it sleeps as usual. In a browser this needs Chrome, Edge, Safari 16.4 or later, or Firefox 126 or later, and a battery saver may refuse it.
 - A thin white bar along the bottom edge shows how much of the step's time is left, unless you've turned it off. It is full as the step begins, empties as the time runs out, and holds still while paused.
 - When a step's time is up, the next one begins by itself, after [a short card](#3-before-each-step) showing where it stands in the cycle of ages. Ready sooner? Press <kbd>Space</kbd>, or click anywhere on the right half of the screen. In freestyle there is no countdown and no bar: each step waits for your <kbd>Space</kbd> or click.
 - Moved on too soon? Press <kbd>⌘</kbd> <kbd>Z</kbd>, or click anywhere on the left half of the screen, to go back to the step before, even from the card that follows it. That step begins again at once with its full time, and only this new sitting counts: what it had before is let go, and so is any time on the step you left, which starts afresh when you reach it again. Going back from a cycle's first step returns to the last step of the cycle before, which is then no longer complete. The first step of a practice has nothing before it, and a finished practice stays finished.
 - Nothing marks the two halves, so the picture stays as it is. The cards before each step and each cycle work the same way. On the web, <kbd>Ctrl</kbd> <kbd>Z</kbd> goes back off Apple devices; on an iPad, tap either half.
 - <kbd>Esc</kbd> pauses, and <kbd>Esc</kbd> again carries on. In timed modes the countdown waits, but time paused with the step still counts as practice, so you can give it longer. In freestyle, paused time never counts. From the pause, <kbd>Space</kbd> or a click on the right half carries on and moves to the next step at once. You can also restart or end the practice there; the pause screen shows the keys for those.
-- Choose **End after this cycle** on a step, its opening card, or the pause screen to finish the current cycle and stop before another begins. For example, during cycle 2 of 3, it finishes cycle 2 and shows the completion summary. From a pause it resumes the same step with its remaining time. **Ending after cycle 2** stays visible, with **Cancel** to continue the original plan. Step durations stay the same in both timed modes; freestyle still waits for you to move through the five steps. Going back into an earlier cycle keeps the originally chosen ending cycle.
-- **End now**, on the pause screen, asks before stopping immediately. The unfinished cycle and **all** its practice time are discarded; completed cycles remain saved. If the first cycle is unfinished, nothing is saved. Restarting, closing, and quitting follow the same rule.
+- Choose **End after this cycle** on a step, its opening card, or the pause screen to finish the current cycle and stop before another begins. For example, during cycle 2 of 3, it finishes cycle 2 and shows the completion summary. From a pause it resumes the same step with its remaining time. **Ending after cycle 2** stays visible, with **Cancel** to continue the original plan. Step durations stay the same in both timed modes; freestyle still waits for you to move through the five steps. Going back into an earlier cycle keeps the originally chosen ending cycle. With freestyle cycles, this is how a practice ends: press it in the cycle you'd like to be the last. One practice holds up to 108 cycles, so the 108th is always its last, and says so as it begins.
+- **End now**, on the pause screen, asks before stopping immediately. The unfinished cycle and **all** its practice time are discarded; completed cycles remain saved. If the first cycle is unfinished, nothing is saved. Restarting, closing, and quitting follow the same rule. Freestyle cycles have an **End now** [between cycles](#4-a-moment-between-cycles) too, which has nothing to discard.
 - The **×** in the top-right corner (or <kbd>⌘</kbd> <kbd>W</kbd>) ends the practice and closes the window. The chakra in the menu bar opens the setup screen again.
 - If you switch to another app or your Mac goes to sleep, the practice pauses and waits for you. Nothing moves on while you're away.
 
@@ -133,11 +136,13 @@ After three seconds the step begins on its own. Press <kbd>Space</kbd>, or click
 
 Each cycle opens with a short card: the gold chakra turning in the same soft golden aura as the menu screen, above *Cycle 1*, *Cycle 2*, and so on. After three seconds it gives way to step 1's card, and then the first step begins. Neither card is counted as practice time, and every step still gets its full time. <kbd>Space</kbd> or a click on the right half of either card begins the step at once; <kbd>⌘</kbd> <kbd>Z</kbd> or the left half goes back to the last step of the cycle before.
 
+With freestyle cycles, this is the moment to decide on one more. **End now**, in the bottom-right corner of either card, finishes the practice there, with every cycle you've completed.
+
 ### 5. Finish
 
 ![The completed practice: time practiced and planned, then this session's cycles beside today's practices so far, this one marked](docs/screenshots/complete.jpg)
 
-When the last cycle ends, the main panel shows how many cycles you completed this session and how long you actually practiced. In timed modes, that includes time paused with a step in front of you. Freestyle counts only time spent running; pauses are excluded from both the total and each step's time. Time away doesn't count in either mode: in another app, or with your Mac asleep or locked.
+When the last cycle ends, the main panel shows how many cycles you completed this session and how long you actually practiced, beside the time you planned if you set both a timer and a number of cycles. In timed modes, that includes time paused with a step in front of you. Freestyle counts only time spent running; pauses are excluded from both the total and each step's time. Time away doesn't count in either mode: in another app, or with your Mac asleep or locked.
 
 Below that, two tables sit side by side, so the whole summary fits on one screen.
 
@@ -190,7 +195,7 @@ You can also switch at any time, as in any Mac app: click the green window butto
 
 ## On an Android phone
 
-The Android app is the same practice made for a phone, with the pictures on board: it works offline, and your history stays on the phone.
+The Android app is the same practice made for a phone, with the pictures on board, so it works offline. Sign in with Google and it shares one history with your Mac and the website; without an account, your history stays on the phone.
 
 - **Install:** on the phone, download `Swadarshan-Chakra-<version>.apk` from the [latest release](https://github.com/shivam13juna/Swadarshan-Chakra/releases/latest), or copy it over with a USB cable or Google Drive, and open it. Android asks once to allow installing apps from that source. A newer copy installs over it and keeps your history.
 - **Next step:** swipe left across the picture, or press **Volume +**. On a step's card it begins the step at once; from a pause it resumes and moves on.
@@ -198,9 +203,10 @@ The Android app is the same practice made for a phone, with the pictures on boar
 - **Hide the text:** tap the middle of a step, as <kbd>S</kbd> does on a computer, and tap again to bring it back. The sides of the screen take no taps, so holding the phone by its edges changes nothing.
 - **Pause:** press **Back** (the button or the gesture). Back again resumes.
 - From **Begin** until the practice ends, paused or not, the screen stays on, so the volume keys always reach the app, and the status and navigation bars are hidden. The first time, Android says how to bring them back; tap **Got it**, and until you do the volume keys still change the volume.
-- Held upright, each picture shows whole on a soft copy of itself; turn the phone sideways and it fills the screen.
+- Each picture fills the screen. Held upright, a phone shows the middle of it, or in the fifth the figure beneath the light; turn the phone sideways to see it whole.
 - Leaving the app or locking the phone pauses the practice, as switching away does on the Mac. A glance at the notification shade doesn't.
-- To carry your history to the Mac, choose **Backups → Export backup…** and save it, to Drive or Downloads, then import it on the Mac. Google sign-in isn't available in the Android app yet.
+- **One history everywhere:** tap **Sign in to sync**, then **Sign in with Google**, and choose the account you use on your Mac or the website. The phone's own account picker opens. You then choose which of the phone's practices to add. Without a connection, practices wait on the phone and sync later.
+- Without an account, **Backups → Export backup…** saves your history, to Drive or Downloads, to import on the Mac.
 
 ## Keyboard shortcuts
 
@@ -226,7 +232,7 @@ Holding <kbd>Space</kbd> or <kbd>⌘</kbd> <kbd>Z</kbd> down never moves more th
 
 Guest practice works offline and keeps history on your device. Configured builds offer optional Google sign-in to sync practice history through Firebase Authentication and Cloud Firestore. Existing guest history is uploaded only after you choose to add it. Account histories and pending uploads are kept separately; signing out returns to guest history. No Analytics or advertising tracking is added.
 
-The Android app asks for no internet access: its pictures and history stay on the phone. Mac history is stored in `~/Library/Application Support/Swadarshan Chakra`; sign-in credentials are stored in Keychain. The website uses localStorage for guest history and IndexedDB for account history. Backups contain history only. Deleting an account erases its cloud practices and leaves a small deletion marker to block stale uploads; offline devices and exported backups may retain copies. See [Google sign-in setup and rollout status](auth.md).
+The Android app uses the internet only to sign in and sync: without an account, nothing leaves the phone. Android's own backup carries guest history to a new phone, but never the sign-in. Mac history is stored in `~/Library/Application Support/Swadarshan Chakra`; sign-in credentials are stored in Keychain. The website uses localStorage for guest history and IndexedDB for account history. Backups contain history only. Deleting an account erases its cloud practices and leaves a small deletion marker to block stale uploads; offline devices and exported backups may retain copies. See [Google sign-in setup and rollout status](auth.md).
 
 ## For developers
 
@@ -259,9 +265,9 @@ APP="dist/Swadarshan Chakra.app/Contents/MacOS/SwadarshanChakra"
 "$APP" --verify-history              # practices through the app's own model, kept in a temporary file; off screen, about a second
 ```
 
-**Web version.** `web/` is the same practice for the browser. Run `npm ci && npm run build` with Node 24.12 or newer to bundle Firebase and prepare `.web-build`, then preview with `firebase serve --only hosting`. `engine.js` is a port of `MeditationCore`; `Tests/web/engine-checks.mjs` mirrors the core checks, and `check.sh` runs it when Node is installed. `history.js` ports the practice history. `Tests/web/history-checks.mjs` and the core checks read the shared fixtures `Tests/fixtures/history-v1.json` and `history-manual-v1.json`, and expect the same numbers and words, so each version reads the other's backups. The optional `manual` flag preserves manually entered practices without inventing per-form timings. The optional `cycleSteps` list (since 1.8.4) keeps each complete cycle's five step times, written flat, five numbers a cycle, because Firestore keeps no lists within lists; older versions ignore it. `app.js` and `app.css` follow the SwiftUI screens. Run `CHROME_BIN=/path/to/chrome node Tests/web/practice-ui-browser-checks.mjs` for isolated keyboard, timer, and layout checks of the S shortcut; that check disables account services and never uses your browser profile.
+**Web version.** `web/` is the same practice for the browser. Run `npm ci && npm run build` with Node 24.12 or newer to bundle Firebase and prepare `.web-build`, then preview with `firebase serve --only hosting`. `engine.js` is a port of `MeditationCore`; `Tests/web/engine-checks.mjs` mirrors the core checks, and `check.sh` runs it when Node is installed. `history.js` ports the practice history. `Tests/web/history-checks.mjs` and the core checks read the shared fixtures `Tests/fixtures/history-v1.json` and `history-manual-v1.json`, and expect the same numbers and words, so each version reads the other's backups. The optional `manual` flag preserves manually entered practices without inventing per-form timings. The optional `cycleSteps` list (since 1.8.4) keeps each complete cycle's five step times, written flat, five numbers a cycle, because Firestore keeps no lists within lists; older versions ignore it. A practice in freestyle cycles is written with `planned` equal to its `cycles`, so every version reads it as complete. `app.js` and `app.css` follow the SwiftUI screens. Run `CHROME_BIN=/path/to/chrome node Tests/web/practice-ui-browser-checks.mjs` for isolated keyboard, timer, and layout checks of the S shortcut; that check disables account services and never uses your browser profile.
 
-**Android app.** `android/` is a small native shell around the website's own files, bundled for offline use; see [android.md](android.md). With the Android SDK and Android Studio's JDK installed, `./scripts/build-android.sh` builds the website, then a release APK at `dist/Swadarshan-Chakra-<version>.apk`, with the version and build number taken from `packaging/Info.plist`. It is signed with the key that `config/android-signing.properties` names (`config/android-release.jks`). Neither file is in git. Keep a copy of both somewhere safe: Android installs an update over the app only when it carries the same signature, and without it the app would have to be uninstalled first, losing its history. `./scripts/build-android.sh debug` builds an inspectable app for testing.
+**Android app.** `android/` is a small native shell around the website's own files, bundled for offline use; see [android.md](android.md). With the Android SDK and Android Studio's JDK installed, `./scripts/build-android.sh` builds the website, then a release APK at `dist/Swadarshan-Chakra-<version>.apk`, with the version and build number taken from `packaging/Info.plist`. It is signed with the key that `config/android-signing.properties` names (`config/android-release.jks`). Neither file is in git. Keep a copy of both somewhere safe: Android installs an update over the app only when it carries the same signature, and without it the app would have to be uninstalled first, losing its history. After a release build, the script also installs it on the Android emulator you have open, as an update that keeps the app's history (`./scripts/install-android.sh` does only that). `./scripts/build-android.sh debug` builds an inspectable app for testing.
 
 **Publishing.** Pushing to `main` publishes all three:
 

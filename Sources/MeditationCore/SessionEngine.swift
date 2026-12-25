@@ -18,7 +18,9 @@ public struct SessionEngine: Sendable {
     public private(set) var stageIndex = 0
     public private(set) var completedCycles = 0
     /// A requested final cycle, independent of the original plan and its step durations. Going back
-    /// into an earlier cycle does not move this boundary. Nil means to finish the whole plan.
+    /// into an earlier cycle does not move this boundary. Nil means to finish the whole plan or, in
+    /// freestyle cycles, to go on. Those end by themselves only at the most cycles one practice can hold,
+    /// which its last cycle says here from the start.
     public private(set) var endingAfterCycle: Int?
     public private(set) var remainingSeconds: TimeInterval = 60
     public private(set) var introductionRemaining: TimeInterval = 0
@@ -47,7 +49,9 @@ public struct SessionEngine: Sendable {
         self.introductionDuration = max(0, introductionDuration)
     }
     public var currentStage: Stage { Stage.all[stageIndex] }
-    public var currentCycle: Int { phase == .complete ? completedCycles : min(completedCycles + 1, configuration.cycles) }
+    public var currentCycle: Int {
+        phase == .complete ? completedCycles : min(completedCycles + 1, configuration.cycles ?? .max)
+    }
     /// A card is showing, before the step at `stageIndex`.
     public var isIntroducing: Bool { phase == .running && introductionRemaining > 0 }
     /// The "Cycle N" card, the first of the two before a cycle's first step.
@@ -58,6 +62,15 @@ public struct SessionEngine: Sendable {
     public var isIntroducingStage: Bool { isIntroducing && !isIntroducingCycle }
     /// There is a step before this one to go back to: any step but the practice's first.
     public var hasPreviousStage: Bool { stageIndex > 0 || completedCycles > 0 }
+    /// Whether the practice can end right here with nothing lost: in freestyle cycles, on the cards that open
+    /// another cycle, before any of it is practiced.
+    public var isBetweenFreestyleCycles: Bool {
+        configuration.isOpenEnded && isIntroducing && stageIndex == 0 && completedCycles > 0
+    }
+    /// Whether a requested end can be taken back: always, but for the most cycles one practice can hold.
+    public var canCancelCycleEnd: Bool {
+        endingAfterCycle.map { $0 < SessionConfiguration.cycleRange.upperBound } ?? false
+    }
     /// The share of this step's time already practiced, from 0 to 1. A freestyle step has no time to share.
     public var progress: Double {
         guard configuration.isTimed else { return 0 }
@@ -239,8 +252,20 @@ public struct SessionEngine: Sendable {
     }
 
     public mutating func cancelCycleEnd() {
-        guard phase == .running || phase == .paused else { return }
+        guard phase == .running || phase == .paused, canCancelCycleEnd else { return }
         endingAfterCycle = nil
+    }
+
+    /// Ends freestyle cycles between two of them, as the fifth step of the last one would have: that cycle's
+    /// card has opened another, and none of it has been practiced.
+    public mutating func endBetweenCycles() {
+        guard isBetweenFreestyleCycles else { return }
+        transitionCount += 1
+        stepSeconds.removeLast()
+        stageIndex = Stage.all.count - 1
+        introductionRemaining = 0
+        remainingSeconds = 0
+        phase = .complete
     }
 
     public mutating func requestConfirmation(_ action: Confirmation, at now: TimeInterval) {
@@ -331,6 +356,9 @@ public struct SessionEngine: Sendable {
             }
             stageIndex = 0
             stepSeconds.append(Self.noTime)
+            if configuration.isOpenEnded, currentCycle == SessionConfiguration.cycleRange.upperBound {
+                endingAfterCycle = currentCycle
+            }
         } else {
             stageIndex += 1
         }

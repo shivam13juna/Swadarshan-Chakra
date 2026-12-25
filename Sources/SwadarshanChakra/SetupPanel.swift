@@ -50,11 +50,9 @@ struct SetupPanel: View {
 
             Rectangle().fill(Palette.gold.opacity(0.17)).frame(height: 1)
 
-            VStack(spacing: compact ? 14 : 22) {
-                NumberInput(title: "Cycles", hint: "1–108 rounds", value: $model.cyclesText,
-                            range: SessionConfiguration.cycleRange, fallback: 1, valid: model.cyclesValid,
-                            error: "Enter a whole number from 1 to 108.", identifier: "cycles-input")
-                DurationInput(model: model)
+            VStack(spacing: compact ? 10 : 22) {
+                CyclesInput(model: model, compact: compact)
+                DurationInput(model: model, compact: compact)
             }
 
             summary
@@ -101,18 +99,19 @@ struct SetupPanel: View {
     /// has no time to calculate, only steps.
     private var summary: some View {
         let configuration = model.configuration
-        let values: [(String, String?)]
+        var values: [(String, String?)]
         switch model.timingMode {
         case .perStep:
             values = [("PER CYCLE", configuration.map { TimeText.duration($0.secondsPerCycle) }),
-                      ("PLANNED TIME", configuration.map { TimeText.duration($0.plannedSeconds) })]
+                      ("PLANNED TIME", configuration?.plannedSeconds.map(TimeText.duration))]
         case .total:
             values = [("PER STEP", configuration.map { TimeText.approximateDuration($0.secondsPerStage) }),
                       ("PER CYCLE", configuration.map { TimeText.approximateDuration($0.secondsPerCycle) })]
         case .freestyle:
             values = [("PER CYCLE", "\(Stage.all.count) steps"),
-                      ("IN ALL", configuration.map { "\($0.stepCount) steps" })]
+                      ("IN ALL", configuration?.stepCount.map { "\($0) steps" })]
         }
+        if model.freestyleCycles { values[1] = ("IN ALL", "Up to you") }
         return HStack(alignment: .top, spacing: 0) {
             derivedValue(values[0].0, value: values[0].1 ?? "—")
             Spacer(minLength: 8)
@@ -132,8 +131,97 @@ struct SetupPanel: View {
     }
 }
 
+/// A drop-down in place of a field's title: the ways to set the field, with the chosen one as its title.
+private struct FieldMenu<Choice: Hashable>: View {
+    let choices: [(value: Choice, title: String)]
+    @Binding var selection: Choice
+    /// A choice that the rest of setup rules out for now.
+    var unavailable: Choice?
+    /// Lower, so that setup fits the smallest window.
+    let compact: Bool
+
+    var body: some View {
+        Menu {
+            ForEach(choices, id: \.value) { choice in
+                Toggle(choice.title, isOn: Binding(get: { selection == choice.value }, set: { _ in selection = choice.value }))
+                    .disabled(choice.value == unavailable)
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(title).font(.system(size: 13, weight: .medium)).foregroundColor(Palette.ivory)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundColor(Palette.gold)
+            }
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(QuietButtonStyle(compact: true, height: compact ? 28 : nil))
+        .menuIndicator(.hidden).fixedSize()
+    }
+
+    private var title: String { choices.first { $0.value == selection }?.title ?? "" }
+}
+
+/// How many cycles to practice: a number, or freestyle, as many as one likes.
+private struct CyclesInput: View {
+    @ObservedObject var model: SessionModel
+    let compact: Bool
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 5) {
+                    FieldMenu(choices: [(false, "Number of cycles"), (true, "Freestyle cycles")],
+                              selection: Binding(get: { model.freestyleCycles }, set: { model.setFreestyleCycles($0) }),
+                              compact: compact)
+                        .help("Set a number of cycles, or go on for as many as you like and end when you choose (freestyle)")
+                        .accessibilityLabel("Set cycles: \(model.freestyleCycles ? "Freestyle cycles" : "Number of cycles")")
+                        .accessibilityIdentifier("cycles-mode")
+                    Text(model.freestyleCycles ? "As many as you like. End after any cycle." : "1–108 rounds")
+                        .font(.system(size: 11)).foregroundColor(Palette.muted)
+                }
+                Spacer(minLength: 10)
+                // Freestyle cycles have no number to enter; the field keeps its own for when one is chosen again.
+                if !model.freestyleCycles {
+                    HStack(spacing: 0) {
+                        adjustmentButton("minus", by: -1)
+                        TextField("Cycles", text: $model.cyclesText)
+                            .textFieldStyle(.plain).multilineTextAlignment(.center)
+                            .font(.system(size: 18, weight: .regular, design: .rounded)).monospacedDigit()
+                            .foregroundColor(Palette.ivory).frame(width: 37, height: 38)
+                            .focused($focused).accessibilityLabel("Cycles")
+                            .accessibilityIdentifier("cycles-input")
+                        adjustmentButton("plus", by: 1)
+                    }
+                    .background(Palette.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7)
+                        .stroke(!model.cyclesValid ? Palette.error : (focused ? Palette.gold : Palette.ivory.opacity(0.16)), lineWidth: 1))
+                }
+            }
+            if !model.cyclesValid {
+                Text("Enter a whole number from 1 to 108.").font(.system(size: 11)).foregroundColor(Palette.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("cycles-input-error")
+            }
+        }
+        .onChange(of: focused) { if $0 { selectWholeValueOfFocusedField() } }
+    }
+
+    private func adjustmentButton(_ symbol: String, by delta: Int) -> some View {
+        Button {
+            let range = SessionConfiguration.cycleRange
+            model.cyclesText = String(min(range.upperBound, max(range.lowerBound, (model.cycles ?? 1) + delta)))
+        } label: {
+            Image(systemName: symbol).font(.system(size: 9, weight: .medium))
+                .foregroundColor(Palette.gold).frame(width: 25, height: 38).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(delta > 0 ? "Increase" : "Decrease") cycles")
+    }
+}
+
 private struct DurationInput: View {
     @ObservedObject var model: SessionModel
+    let compact: Bool
     @FocusState private var focused: Component?
     private enum Component { case minutes, seconds }
 
@@ -177,22 +265,14 @@ private struct DurationInput: View {
         .onChange(of: focused) { if $0 != nil { selectWholeValueOfFocusedField() } }
     }
 
-    /// A drop-down in place of the field's title: time per step, a total for all cycles, or no timer.
+    /// Time per step, a total for all cycles, which needs their number, or no timer.
     private var modeMenu: some View {
-        Menu {
-            Picker("Set time", selection: Binding(get: { model.timingMode }, set: { model.setTimingMode($0) })) {
-                ForEach(TimingMode.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.inline).labelsHidden()
-        } label: {
-            HStack(spacing: 5) {
-                Text(model.timingMode.title).font(.system(size: 13, weight: .medium)).foregroundColor(Palette.ivory)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundColor(Palette.gold)
-            }
-            .contentShape(Rectangle())
-        }
-        .menuStyle(.button).buttonStyle(QuietButtonStyle(compact: true)).menuIndicator(.hidden).fixedSize()
-        .help("Set the time for each step, a total shared by every step, or no timer (freestyle)")
+        FieldMenu(choices: TimingMode.allCases.map { ($0, $0.title) },
+                  selection: Binding(get: { model.timingMode }, set: { model.setTimingMode($0) }),
+                  unavailable: model.freestyleCycles ? .total : nil, compact: compact)
+        .help(model.freestyleCycles
+              ? "Set the time for each step, or no timer (freestyle). A total needs a number of cycles to share it."
+              : "Set the time for each step, a total shared by every step, or no timer (freestyle)")
         .accessibilityLabel("Set time: \(model.timingMode.title)")
         .accessibilityIdentifier("timing-mode")
     }
@@ -221,60 +301,5 @@ private struct DurationInput: View {
                 .accessibilityIdentifier(component == .minutes ? "minutes-input" : "seconds-input")
             Text(unit).font(.system(size: 9)).foregroundColor(Palette.muted).accessibilityHidden(true)
         }
-    }
-}
-
-private struct NumberInput: View {
-    let title: String
-    let hint: String
-    @Binding var value: String
-    let range: ClosedRange<Int>
-    let fallback: Int
-    let valid: Bool
-    let error: String
-    let identifier: String
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(title).font(.system(size: 13, weight: .medium)).foregroundColor(Palette.ivory)
-                    Text(hint).font(.system(size: 11)).foregroundColor(Palette.muted)
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    adjustmentButton("minus", by: -1)
-                    TextField(title, text: $value)
-                        .textFieldStyle(.plain).multilineTextAlignment(.center)
-                        .font(.system(size: 18, weight: .regular, design: .rounded)).monospacedDigit()
-                        .foregroundColor(Palette.ivory).frame(width: 37, height: 38)
-                        .focused($focused).accessibilityLabel(title)
-                        .accessibilityIdentifier(identifier)
-                    adjustmentButton("plus", by: 1)
-                }
-                .background(Palette.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7)
-                    .stroke(!valid ? Palette.error : (focused ? Palette.gold : Palette.ivory.opacity(0.16)), lineWidth: 1))
-            }
-            if !valid {
-                Text(error).font(.system(size: 11)).foregroundColor(Palette.error)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("\(identifier)-error")
-            }
-        }
-        .onChange(of: focused) { if $0 { selectWholeValueOfFocusedField() } }
-    }
-
-    private func adjustmentButton(_ symbol: String, by delta: Int) -> some View {
-        Button {
-            let current = SessionConfiguration.integer(value, in: range) ?? fallback
-            value = String(min(range.upperBound, max(range.lowerBound, current + delta)))
-        } label: {
-            Image(systemName: symbol).font(.system(size: 9, weight: .medium))
-                .foregroundColor(Palette.gold).frame(width: 25, height: 38).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(delta > 0 ? "Increase" : "Decrease") \(title.lowercased())")
     }
 }

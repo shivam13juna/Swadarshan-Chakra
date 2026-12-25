@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class SessionModel: NSObject, ObservableObject {
+    /// Cycle after cycle until the practitioner ends the practice, rather than the number in `cyclesText`,
+    /// which waits for when a number is chosen again.
+    @Published private(set) var freestyleCycles: Bool
     @Published var cyclesText: String
     /// Per step or for the whole practice, as the minutes and seconds are entered, or freestyle, with no timer.
     @Published private(set) var timingMode: TimingMode
@@ -109,9 +112,11 @@ final class SessionModel: NSObject, ObservableObject {
         history = self.store.initial
         insights = PracticeInsights(self.store.initial, today: PracticeTime(clock())?.dayNumber ?? 0)
         let saved = initialEngine.phase == .ready ? SessionPreferences.load(from: defaults) : initialEngine.configuration
-        // With freestyle chosen, the time fields still hold the time last entered.
-        let time = saved.isTimed ? saved : SessionPreferences.loadTimed(from: defaults)
-        cyclesText = String(saved.cycles)
+        // With freestyle chosen, the fields still hold the time, and the number of cycles, last entered.
+        let entered = SessionPreferences.loadTimed(from: defaults)
+        let time = saved.isTimed ? saved : entered
+        freestyleCycles = saved.isOpenEnded
+        cyclesText = String(saved.cycles ?? entered.cycles ?? 1)
         timingMode = saved.timing
         fieldTiming = time.timing
         minutesText = String(time.enteredMinutes)
@@ -125,17 +130,18 @@ final class SessionModel: NSObject, ObservableObject {
     static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var cycles: Int? { SessionConfiguration.integer(cyclesText, in: SessionConfiguration.cycleRange) }
     var configuration: SessionConfiguration? {
-        guard timingMode == .freestyle else { return enteredTime }
-        return cycles.flatMap { try? SessionConfiguration(freestyleCycles: $0) }
+        guard cyclesValid else { return nil }
+        let cycles = freestyleCycles ? nil : cycles
+        return timingMode == .freestyle ? try? SessionConfiguration(cycles: cycles, timing: .freestyle) : entered(cycles)
     }
-    /// The time as the fields hold it, per step or in total, even while freestyle is chosen.
-    private var enteredTime: SessionConfiguration? {
-        guard let cycles,
-              let minutes = SessionConfiguration.integer(minutesText, in: SessionConfiguration.minuteRange(for: fieldTiming)),
+    /// The number of cycles and the time as the fields hold them, even while either is freestyle.
+    private var enteredTime: SessionConfiguration? { cycles.flatMap { entered($0) } }
+    private func entered(_ cycles: Int?) -> SessionConfiguration? {
+        guard let minutes = SessionConfiguration.integer(minutesText, in: SessionConfiguration.minuteRange(for: fieldTiming)),
               let seconds = SessionConfiguration.integer(secondsText, in: SessionConfiguration.secondRange) else { return nil }
         return try? SessionConfiguration(cycles: cycles, timing: fieldTiming, minutes: minutes, seconds: seconds)
     }
-    var cyclesValid: Bool { cycles != nil }
+    var cyclesValid: Bool { freestyleCycles || cycles != nil }
     var secondsValid: Bool { SessionConfiguration.integer(secondsText, in: SessionConfiguration.secondRange) != nil }
     var durationValid: Bool { durationProblem == nil }
 
@@ -167,7 +173,7 @@ final class SessionModel: NSObject, ObservableObject {
     /// Switching only changes how the time is entered: the fields are converted so the practice stays the
     /// same. Freestyle leaves them as they are, so choosing a timer again brings the same time back.
     func setTimingMode(_ mode: TimingMode) {
-        guard mode != timingMode else { return }
+        guard mode != timingMode, mode != .total || !freestyleCycles else { return }
         if mode != .freestyle {
             if mode != fieldTiming, let converted = enteredTime?.expressed(as: mode) {
                 minutesText = String(converted.enteredMinutes)
@@ -178,12 +184,18 @@ final class SessionModel: NSObject, ObservableObject {
         timingMode = mode
     }
 
+    /// Freestyle cycles have no number to share a total among: it becomes the time it gave each step.
+    func setFreestyleCycles(_ freestyle: Bool) {
+        if freestyle, timingMode == .total { setTimingMode(.perStep) }
+        freestyleCycles = freestyle
+    }
+
     func begin() {
         if hasUnsavedHistory { persistAutomaticHistory() }
         guard !hasUnsavedHistory, !addingPractice, accountController?.busy != true,
               accountController?.showing != true, let configuration else { return }
-        // Freestyle saves the time fields too, for when a timer is chosen again.
-        if !configuration.isTimed, let enteredTime { SessionPreferences.save(enteredTime, to: defaults) }
+        // Freestyle saves the fields too, for when a timer or a number of cycles is chosen again.
+        if let enteredTime, enteredTime != configuration { SessionPreferences.save(enteredTime, to: defaults) }
         SessionPreferences.save(configuration, to: defaults)
         backupMessage = nil
         engine.begin(configuration, at: Self.now)
@@ -193,7 +205,7 @@ final class SessionModel: NSObject, ObservableObject {
         didBeginSession()
     }
 
-    var cycleTitle: String { "Cycle \(engine.currentCycle) of \(engine.configuration.cycles)" }
+    var cycleTitle: String { engine.cycleTitle }
 
     func nextStage(eventTime: TimeInterval? = nil, isRepeat: Bool = false) {
         let transitioned = engine.nextStage(at: Self.now, eventTime: eventTime, isRepeat: isRepeat,
@@ -241,7 +253,14 @@ final class SessionModel: NSObject, ObservableObject {
     func cancelCycleEnd() {
         engine.cancelCycleEnd()
         updateTimer()
-        announce("Continuing all planned cycles.")
+        announce(engine.configuration.isOpenEnded ? "Going on after this cycle." : "Continuing all planned cycles.")
+    }
+
+    /// Freestyle cycles, on the cards that open another: ends here, with those completed.
+    func endBetweenCycles() {
+        engine.endBetweenCycles()
+        updateTimer()
+        announceStage()
     }
 
     func request(_ confirmation: SessionEngine.Confirmation) {

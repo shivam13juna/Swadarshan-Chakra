@@ -128,7 +128,7 @@ struct AccountPanel: View {
                 BrandMark(image: image).frame(width: 56, height: 56).background(BrandHalo(size: 40))
                 Text("Keep your practice together").font(.system(size: 27, design: .serif))
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                Text("Bring your practice history with you, from your Mac to the web.")
+                Text("Bring your practice history with you, on your Mac, your phone, and the web.")
                     .font(.system(size: 14)).foregroundColor(Palette.muted).multilineTextAlignment(.center).lineSpacing(4).frame(maxWidth: 300)
                 if guestNotice {
                     Text(data.busy ? "Continue in your browser to sign in…" : data.status)

@@ -19,13 +19,17 @@ enum PreviewRenderer {
                     ("compact-ready", 1024, 640), ("compact-running", 1024, 640),
                     ("invalid", 1024, 640), ("fourth-form", 1440, 900), ("compact-fourth-form", 1024, 640),
                     ("first-form", 1440, 900), ("third-form", 1440, 900), ("fifth-form", 1440, 900),
-                    ("wide-second-form", 2560, 1080), ("portrait-fourth-form", 900, 1440),
+                    ("wide-second-form", 2560, 1080), ("portrait-second-form", 1024, 1440),
+                    ("portrait-fourth-form", 1024, 1440), ("portrait-fifth-form", 1024, 1440),
                     ("long-duration", 1024, 640), ("zero-duration", 1024, 640),
                     ("cycle-intro", 1440, 900), ("next-cycle-intro", 1440, 900), ("compact-cycle-intro", 1024, 640),
                     ("second-cycle-paused", 1440, 900), ("total-time", 1440, 900),
                     ("compact-total-time", 1024, 640), ("total-time-too-short", 1024, 640),
                     ("freestyle", 1440, 900), ("compact-freestyle", 1024, 640), ("freestyle-running", 1440, 900),
                     ("freestyle-paused", 1024, 640), ("freestyle-complete", 1440, 900),
+                    ("open-setup", 1440, 900), ("compact-open-setup", 1024, 640), ("open-timed-setup", 1440, 900),
+                    ("open-running", 1440, 900), ("open-ending", 1024, 640), ("open-paused", 1024, 640),
+                    ("open-card", 1440, 900), ("compact-open-card", 1024, 640), ("open-complete", 1440, 900),
                     ("no-countdown-bar", 1440, 900), ("between-steps", 1440, 900), ("turning-hand", 1440, 900),
                     ("wide-between-steps", 2560, 1080), ("compact-between-steps", 1024, 640),
                     ("portrait-between-steps", 900, 1440), ("first-step-card", 1440, 900),
@@ -247,6 +251,7 @@ enum PreviewRenderer {
     private static func makeSessionModel(_ name: String) -> SessionModel {
         let setupScreens = ["ready", "compact-ready", "invalid", "long-duration", "zero-duration",
                             "total-time", "compact-total-time", "total-time-too-short", "freestyle", "compact-freestyle",
+                            "open-setup", "compact-open-setup", "open-timed-setup",
                             "journey", "compact-journey", "compact-journey-busy", "wide-journey", "journey-empty", "ready-empty",
                             "journey-full", "compact-journey-full", "wide-journey-full", "months-journey-full", "compact-lifetime-journey-full"]
         // Every capture starts from a new install's settings: freestyle, one cycle, a minute per step entered.
@@ -326,12 +331,34 @@ enum PreviewRenderer {
         if name.hasPrefix("freestyle-") {
             // Freestyle steps, without the card that opens each cycle: no countdown, and no bar.
             var engine = SessionEngine(introductionDuration: 0)
-            engine.begin(try! SessionConfiguration(freestyleCycles: name == "freestyle-complete" ? 1 : 3), at: 0)
+            engine.begin(try! SessionConfiguration(cycles: name == "freestyle-complete" ? 1 : 3, timing: .freestyle), at: 0)
             engine.nextStage(at: 95)
             if name == "freestyle-paused" { engine.pause(at: 200) }
             if name == "freestyle-complete" {
                 for now in [260.0, 410, 530, 702] { engine.nextStage(at: now) }
             }
+            return SessionModel(defaults: defaults, automaticTicks: false, initialEngine: engine)
+        }
+        if name.contains("open-"), !setupScreens.contains(name) {
+            // Freestyle cycles, four completed: on a step of the fifth, or on the card that opens it, where the
+            // practice can end at once.
+            var engine = SessionEngine()
+            engine.begin(try! SessionConfiguration(cycles: nil, minutesPerStep: 1), at: 0)
+            var now = 0.0
+            for step in 0..<20 {
+                engine.nextStage(at: now + 1)
+                now += 40 + Double(step % 5) * 4
+                engine.nextStage(at: now)
+            }
+            if name.hasSuffix("open-card") { return SessionModel(defaults: defaults, automaticTicks: false, initialEngine: engine) }
+            if name == "open-complete" {
+                engine.endBetweenCycles()
+                return SessionModel(defaults: defaults, automaticTicks: false, initialEngine: engine)
+            }
+            for later in [1.0, 40, 41] { engine.nextStage(at: now + later) }
+            engine.tick(at: now + 54)
+            if name == "open-ending" { engine.endAfterCurrentCycle(at: now + 54) }
+            if name == "open-paused" { engine.pause(at: now + 54) }
             return SessionModel(defaults: defaults, automaticTicks: false, initialEngine: engine)
         }
         if name.hasSuffix("cycle-intro") || name == "second-cycle-paused" {
@@ -360,7 +387,7 @@ enum PreviewRenderer {
                 engine.nextStage(at: 40)
                 engine.nextStage(at: 43)
             }
-            if name == "fifth-form" {
+            if name.hasSuffix("fifth-form") {
                 for now in [40.0, 43, 46] { engine.nextStage(at: now) }
             }
             if name == "paused" { engine.pause(at: 37) }
@@ -380,6 +407,14 @@ enum PreviewRenderer {
             model.setTimingMode(.total)
             model.minutesText = name == "total-time-too-short" ? "5" : "10"
             model.secondsText = "00"
+        }
+        if name.hasSuffix("open-setup") { model.setFreestyleCycles(true) }
+        if name == "open-timed-setup" {
+            // Ten minutes for three cycles becomes forty seconds a step, for as many as one likes.
+            model.cyclesText = "3"
+            model.setTimingMode(.total)
+            model.minutesText = "10"
+            model.setFreestyleCycles(true)
         }
         if name.hasSuffix("freestyle") {
             model.cyclesText = "3"

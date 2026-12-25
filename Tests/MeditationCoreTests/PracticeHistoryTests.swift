@@ -842,7 +842,7 @@ struct PracticeHistoryTests {
         let start = time("2026-11-18T06:00:00+05:30")
         for config in [try SessionConfiguration(cycles: 3, minutesPerStep: 1),
                        try SessionConfiguration(cycles: 3, totalMinutes: 15),
-                       try SessionConfiguration(freestyleCycles: 3)] {
+                       try SessionConfiguration(cycles: 3, timing: .freestyle)] {
             var engine = SessionEngine(introductionDuration: 0)
             engine.begin(config, at: 0)
             for step in 1...5 { engine.nextStage(at: Double(step) * 30) }
@@ -875,6 +875,37 @@ struct PracticeHistoryTests {
             engine.requestConfirmation(.end, at: 1650)
             Check.isNil(PracticeRecord(id: "discarded", start: start, engine: engine, device: "mac"))
             Check.isFalse(PracticeRecord.isWorthKeeping(engine))
+        }
+    }
+
+    func testFreestyleCyclesInHistory() throws {
+        let start = time("2026-11-18T06:00:00+05:30")
+        for config in [try SessionConfiguration(cycles: nil, minutesPerStep: 1), try SessionConfiguration(cycles: nil, timing: .freestyle)] {
+            var engine = SessionEngine()
+            engine.begin(config, at: 0)
+            Check.isNil(PracticeRecord(id: "open", start: start, engine: engine, device: "mac"))
+            var now = 0.0
+            for cycle in 1...3 {
+                for _ in 0..<5 {
+                    engine.nextStage(at: now + 1)
+                    engine.nextStage(at: now + 31)
+                    now += 31
+                }
+                // As it goes, and however it ends, what was completed is the whole practice: never "1 of" anything.
+                let record = PracticeRecord(id: "open", start: start, engine: engine, device: "mac")!
+                Check.equal([record.cycles, record.planned, record.seconds], [cycle, cycle, cycle * 150])
+                Check.isTrue(record.completed)
+                Check.equal(record.timing, config.timing)
+                Check.equal(record.cycleSteps?.count, cycle)
+            }
+            let checkpoint = PracticeRecord(id: "open", start: start, engine: engine, device: "mac")
+            var unfinished = engine
+            unfinished.nextStage(at: now + 1)
+            unfinished.nextStage(at: now + 20)
+            Check.equal(PracticeRecord(id: "open", start: start, engine: unfinished, device: "mac"), checkpoint)
+            engine.endBetweenCycles()
+            Check.equal(engine.phase, .complete)
+            Check.equal(PracticeRecord(id: "open", start: start, engine: engine, device: "mac"), checkpoint)
         }
     }
 

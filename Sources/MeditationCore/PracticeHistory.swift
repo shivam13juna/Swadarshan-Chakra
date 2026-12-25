@@ -188,7 +188,8 @@ public struct PracticeRecord: Equatable, Sendable {
     }
 
     /// Only complete cycles belong in history. Checkpoints use the same rule as ending, so closing,
-    /// quitting, or a crash cannot leave a partial cycle's time in totals or backups.
+    /// quitting, or a crash cannot leave a partial cycle's time in totals or backups. Freestyle cycles had no
+    /// number planned: the cycles completed are the practice, which never counts as ended early.
     public init?(id: String, start: PracticeTime, engine: SessionEngine, device: String) {
         guard Self.isWorthKeeping(engine) else { return nil }
         let cycles = engine.stepSeconds.prefix(engine.completedCycles)
@@ -197,7 +198,8 @@ public struct PracticeRecord: Equatable, Sendable {
         }
         let seconds = cycles.reduce(0) { $0 + $1.reduce(0, +) }
         self.init(id: id, start: start, seconds: Int(seconds.rounded()), cycles: engine.completedCycles,
-                  planned: engine.configuration.cycles, timing: engine.configuration.timing, steps: steps,
+                  planned: engine.configuration.cycles ?? engine.completedCycles,
+                  timing: engine.configuration.timing, steps: steps,
                   cycleSteps: cycles.map { cycle in cycle.map { Int($0.rounded()) } }, device: device)
     }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer. The guest history goes to a new phone; an account's sign-in and its copy of the
+     history (IndexedDB, in account.js) stay on this one: signing in there brings the history back. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="app_webview/Default/IndexedDB" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="app_webview/Default/IndexedDB" />
+    </device-transfer>
+</data-extraction-rules>

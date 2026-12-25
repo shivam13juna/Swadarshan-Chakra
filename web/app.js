@@ -51,10 +51,14 @@ const storage = {
 const engine = new SessionEngine();
 adoptFreestyleDefault(storage.read, storage.write);
 const saved = loadPreferences(storage.read);
-// With freestyle chosen, the time fields still hold the time last entered.
-const savedTime = saved.isTimed ? saved : loadTimedPreferences(storage.read);
+// With freestyle chosen, the fields still hold the time, and the number of cycles, last entered.
+const lastEntered = loadTimedPreferences(storage.read);
+const savedTime = saved.isTimed ? saved : lastEntered;
 const model = {
-  cyclesText: String(saved.cycles),
+  /// Cycle after cycle until the practitioner ends the practice, rather than the number in `cyclesText`,
+  /// which waits for when a number is chosen again.
+  freestyleCycles: saved.isOpenEnded,
+  cyclesText: String(saved.cycles ?? lastEntered.cycles),
   /// Per step or for the whole practice, as the minutes and seconds are entered, or freestyle, with no timer.
   timingMode: saved.timing,
   /// How the minutes and seconds are entered: per step or in total. Freestyle leaves them as they are,
@@ -144,7 +148,7 @@ function savePractice({ ending = false, force = false } = {}) {
     return;
   }
   if (!finished && !force && state === savedState) return;
-  const record = recordFromEngine(current.id, current.start, engine, "web");
+  const record = recordFromEngine(current.id, current.start, engine, androidApp ? "Android" : "web");
   if (!record) return;
   if (!finished) savedState = state;
   saveAutomatic(current.id, record);
@@ -178,20 +182,26 @@ async function retryHistorySaves() {
 setInterval(() => { if (pendingHistorySaves.size) void retryHistorySaves(); }, 5000);
 
 const cycles = () => SessionConfiguration.integer(model.cyclesText, SessionConfiguration.cycleRange);
-const cycleTitle = () => `Cycle ${engine.currentCycle} of ${engine.configuration.cycles}`;
+const cyclesValid = () => model.freestyleCycles || cycles() != null;
+/// "Cycle 2 of 3", or "Cycle 2" in freestyle cycles.
+const cycleTitle = () => `Cycle ${engine.currentCycle}${engine.configuration.isOpenEnded ? "" : ` of ${engine.configuration.cycles}`}`;
+/// "1 / 3 cycles completed", or "1 cycle completed".
+const cyclesCompletedText = () => `${engine.configuration.isOpenEnded ? HistoryText.count(engine.completedCycles, "cycle")
+  : `${engine.completedCycles} / ${engine.configuration.cycles} cycles`} completed`;
 
 function configuration() {
-  if (model.timingMode !== FREESTYLE) return enteredTime();
-  const cycleCount = cycles();
-  return cycleCount == null ? null : SessionConfiguration.freestyle(cycleCount);
+  if (!cyclesValid()) return null;
+  const cycleCount = model.freestyleCycles ? null : cycles();
+  return model.timingMode === FREESTYLE ? SessionConfiguration.freestyle(cycleCount) : entered(cycleCount);
 }
 
-/// The time as the fields hold it, per step or in total, even while freestyle is chosen.
-function enteredTime() {
-  const cycleCount = cycles();
+/// The number of cycles and the time as the fields hold them, even while either is freestyle.
+const enteredTime = () => (cycles() == null ? null : entered(cycles()));
+
+function entered(cycleCount) {
   const minutes = SessionConfiguration.integer(model.minutesText, SessionConfiguration.minuteRange(model.fieldTiming));
   const seconds = SessionConfiguration.integer(model.secondsText, SessionConfiguration.secondRange);
-  if (cycleCount == null || minutes == null || seconds == null) return null;
+  if (minutes == null || seconds == null) return null;
   return SessionConfiguration.make(cycleCount, model.fieldTiming, minutes, seconds);
 }
 
@@ -219,7 +229,7 @@ function durationProblem() {
 /// Switching only changes how the time is entered: the fields are converted so the practice stays the
 /// same. Freestyle leaves them as they are, so choosing a timer again brings the same time back.
 function setTimingMode(mode) {
-  if (mode === model.timingMode) return;
+  if (mode === model.timingMode || (mode === TOTAL && model.freestyleCycles)) return;
   if (mode !== FREESTYLE) {
     const converted = mode === model.fieldTiming ? null : enteredTime()?.expressed(mode);
     if (converted) {
@@ -231,14 +241,20 @@ function setTimingMode(mode) {
   model.timingMode = mode;
 }
 
+/// Freestyle cycles have no number to share a total among: it becomes the time it gave each step.
+function setFreestyleCycles(freestyle) {
+  if (freestyle && model.timingMode === TOTAL) setTimingMode(PER_STEP);
+  model.freestyleCycles = freestyle;
+}
+
 // MARK: Actions
 
 function begin() {
   if (accountBusy || pendingHistorySaves.size || byId("account-dialog").open) return;
   const chosen = configuration();
   if (!chosen || engine.phase !== "ready") return;
-  // Freestyle saves the time fields too, for when a timer is chosen again.
-  const time = chosen.isTimed ? null : enteredTime();
+  // Freestyle saves the fields too, for when a timer or a number of cycles is chosen again.
+  const time = chosen.isTimed && !chosen.isOpenEnded ? null : enteredTime();
   if (time) savePreferences(time, storage.write);
   savePreferences(chosen, storage.write);
   preloadArtwork();
@@ -297,7 +313,14 @@ function endAfterCurrentCycle() {
 function cancelCycleEnd() {
   engine.cancelCycleEnd();
   update();
-  announce("Continuing all planned cycles.");
+  announce(engine.configuration.isOpenEnded ? "Going on after this cycle." : "Continuing all planned cycles.");
+}
+
+/// Freestyle cycles, on the cards that open another: ends here, with those completed.
+function endBetweenCycles() {
+  engine.endBetweenCycles();
+  update();
+  announceStage();
 }
 
 function request(action) {
@@ -343,11 +366,7 @@ function showJourney() {
 /// Downloads every practice kept in this browser, to import on another device or in the Mac app.
 function exportHistory() {
   const name = PracticeHistory.backupName(todayNumber());
-  if (androidApp) {
-    androidBackup = { name, count: history.records.length };
-    androidApp.saveBackup(name, history.document(practiceTimeAt(new Date())));
-    return;
-  }
+  if (androidApp) return saveOnPhone(history.document(practiceTimeAt(new Date())), name);
   const url = URL.createObjectURL(new Blob([history.document(practiceTimeAt(new Date()))], { type: "application/json" }));
   const link = make("a");
   link.href = url;
@@ -470,10 +489,13 @@ const focusContext = byId("focus-context");
 const statusLabel = byId("status-label");
 const footerShortcut = byId("footer-shortcut");
 
+const cyclesSelect = byId("cycles-mode");
+const cyclesHint = byId("cycles-hint");
 const cyclesInput = byId("cycles-input");
 const cyclesBox = byId("cycles-box");
 const cyclesError = byId("cycles-error");
 const timingSelect = byId("timing-mode");
+const totalOption = timingSelect.querySelector(`[value="${TOTAL}"]`);
 const durationHint = byId("duration-hint");
 const durationBox = byId("duration-box");
 const minutesInput = byId("minutes-input");
@@ -552,10 +574,8 @@ const chevrons = STAGES.map(() => {
 /// Each picture is shown at once from the small copy the page already has, then the full copy fades in.
 const stageLayers = STAGES.map((stage) => {
   const layer = make("div", "stage-layer is-instant");
-  // Shown only on a screen held upright, behind the whole picture.
-  const backdrop = make("img", "stage-backdrop");
-  backdrop.src = `art/form-${stage.id}-small.jpg`;
-  backdrop.alt = "";
+  layer.style.setProperty("--upright-focus", `${stage.uprightFocus * 100}%`);
+  layer.style.setProperty("--upright-zoom", stage.uprightZoom);
   const preview = make("img");
   preview.src = `art/form-${stage.id}-small.jpg`;
   preview.alt = "";
@@ -564,7 +584,7 @@ const stageLayers = STAGES.map((stage) => {
   full.decoding = "async";
   full.dataset.src = `art/form-${stage.id}.jpg`;
   full.addEventListener("load", () => full.classList.add("is-loaded"));
-  layer.append(backdrop, preview, full);
+  layer.append(preview, full);
   stageArt.append(layer);
   return { layer, full };
 });
@@ -631,7 +651,7 @@ function layoutOrbit() {
   // The lower cards sit to either side of the center; that open space holds a larger focus image.
   const extraFocusHeight = 20;
   const focusHeight = Math.max(126, radiusY * (1 + COS_36) - cardHeight - 30) + extraFocusHeight;
-  const focusWidth = Math.min(width * 0.44, 420);
+  let focusWidth = Math.min(width * 0.44, 420);
   const focusCenterY = height / 2 + extraFocusHeight / 2;
 
   orbit.style.setProperty("--card-image-height", `${cardWidth * 0.565}px`);
@@ -672,6 +692,8 @@ function layoutOrbit() {
     Math.min(card.right, focus.right) - Math.max(card.left, focus.left) > 12
     && Math.min(card.bottom, focus.bottom) - Math.max(card.top, focus.top) > 12);
   orbit.classList.toggle("is-crowded", crowded);
+  // On larger phones it only just fits: a little narrower, it stays clear of the cards at either side.
+  if (!crowded) focusWidth = Math.min(focusWidth, width - 2 * cardWidth - 38);
 
   const chakraSize = Math.max(56, Math.min(120, Math.min(radiusX, radiusY) * 0.62));
   orbitChakra.style.setProperty("--chakra-size", `${chakraSize}px`);
@@ -810,11 +832,13 @@ function renderOverview() {
     const count = engine.completedCycles;
     // This session's, apart from the day's below.
     setText(byId("completed-cycles"), `${HistoryText.count(count, "cycle")} completed this session`);
-    // Timed practice includes pauses with a step; freestyle excludes pauses and has no planned time.
+    // Timed practice includes pauses with a step; freestyle excludes pauses. With no timer, or freestyle
+    // cycles, no time was planned.
+    const planned = engine.configuration.plannedSeconds;
     setText(byId("practiced-time"), TimeText.elapsed(engine.activeSeconds));
-    setText(byId("planned-time"), TimeText.elapsed(engine.configuration.plannedSeconds));
-    byId("planned-divider").hidden = !engine.configuration.isTimed;
-    byId("planned-summary").hidden = !engine.configuration.isTimed;
+    setText(byId("planned-time"), planned == null ? "" : TimeText.elapsed(planned));
+    byId("planned-divider").hidden = planned == null;
+    byId("planned-summary").hidden = planned == null;
     setText(byId("step-summary-note"), "The time practiced in each step, with each cycle's total and its average per step. "
       + (engine.configuration.isTimed ? "Pauses with a step count; the cards and time away don't."
         : "Paused time, the cards, and time away don't count."));
@@ -1689,15 +1713,25 @@ function syncInputs() {
   if (minutesInput.value !== model.minutesText) minutesInput.value = model.minutesText;
   if (secondsInput.value !== model.secondsText) secondsInput.value = model.secondsText;
   if (timingSelect.value !== model.timingMode) timingSelect.value = model.timingMode;
+  cyclesSelect.value = model.freestyleCycles ? "freestyle" : "number";
 }
 
 function renderSetup() {
   const perStep = model.timingMode === PER_STEP;
   const freestyle = model.timingMode === FREESTYLE;
   const cycleCount = cycles();
-  cyclesBox.classList.toggle("is-invalid", cycleCount == null);
-  cyclesInput.setAttribute("aria-invalid", String(cycleCount == null));
-  cyclesError.hidden = cycleCount != null;
+  const open = model.freestyleCycles;
+  // Freestyle cycles have no number to enter; the field keeps its own for when one is chosen again.
+  cyclesBox.hidden = open;
+  cyclesBox.classList.toggle("is-invalid", !cyclesValid());
+  cyclesInput.setAttribute("aria-invalid", String(!cyclesValid()));
+  cyclesError.hidden = cyclesValid();
+  setText(cyclesHint, open ? "As many as you like. End after any cycle." : "1–108 rounds");
+  // A total needs a number of cycles to share it among.
+  totalOption.disabled = open;
+  timingSelect.title = open
+    ? "Set the time for each step, or no timer (freestyle). A total needs a number of cycles to share it."
+    : "Set the time for each step, a total shared by every step, or no timer (freestyle)";
 
   // Freestyle has no time to enter; the fields keep theirs for when a timer is chosen again.
   durationBox.hidden = freestyle;
@@ -1722,10 +1756,11 @@ function renderSetup() {
                 ["Per cycle", chosen && TimeText.approximateDuration(chosen.secondsPerCycle)]];
   if (perStep) {
     values = [["Per cycle", chosen && TimeText.duration(chosen.secondsPerCycle)],
-              ["Planned time", chosen && TimeText.duration(chosen.plannedSeconds)]];
+              ["Planned time", chosen?.plannedSeconds != null && TimeText.duration(chosen.plannedSeconds)]];
   } else if (freestyle) {
     values = [["Per cycle", `${STAGES.length} steps`], ["In all", chosen && `${chosen.stepCount} steps`]];
   }
+  if (open) values[1] = ["In all", "Up to you"];
   values.forEach(([label, value], index) => {
     setText(summary[index].label, label);
     setText(summary[index].value, value || "—");
@@ -1749,7 +1784,8 @@ function setCapsule(capsule, visible, spoken) {
   setText(capsule.children[1], spoken);
 }
 
-const cycleCapsule = () => `Cycle ${pad2(engine.currentCycle)} / ${pad2(engine.configuration.cycles)}`;
+/// "Cycle 02 / 03", or "Cycle 02" in freestyle cycles.
+const cycleCapsule = () => `Cycle ${[engine.currentCycle, engine.configuration.cycles].filter((count) => count != null).map(pad2).join(" / ")}`;
 
 function renderCard() {
   setCapsule(cardCycleCounter, cycleCapsule(), cycleTitle());
@@ -1823,7 +1859,7 @@ function renderStage() {
   remainingTime.hidden = !engine.configuration.isTimed;
   metaDivider.hidden = !engine.configuration.isTimed;
   setText(remainingTime, TimeText.countdown(engine.remainingSeconds));
-  setText(cyclesCompleted, `${engine.completedCycles} / ${engine.configuration.cycles} cycles completed`);
+  setText(cyclesCompleted, cyclesCompletedText());
   runningControls.hidden = !running;
   pausedControls.hidden = running;
   setText(pauseReason, model.pauseReason);
@@ -1863,11 +1899,21 @@ function renderStepMeter() {
   }
 }
 
+/// The same control on steps and their cards (CycleEndControl), so a scheduled end stays visible and can be
+/// undone. On the cards that open another of the freestyle cycles, it ends the practice there instead: nothing of
+/// that cycle has been practiced, and it is the moment to decide on one more. A view fading out keeps its own.
 function renderCycleEnd() {
   const cycle = engine.endingAfterCycle;
-  for (const control of document.querySelectorAll("[data-cycle-end]")) {
-    control.querySelector('[data-action="end-after-cycle"]').hidden = cycle != null;
+  const between = cycle == null && engine.isBetweenFreestyleCycles;
+  for (const control of views[targetView()].querySelectorAll("[data-cycle-end]")) {
+    control.querySelector('[data-action="end-after-cycle"]').hidden = cycle != null || between;
+    const endNow = control.querySelector('[data-action="end-between-cycles"]');
+    if (endNow) {
+      endNow.hidden = !between;
+      endNow.title = `End here, with ${cyclesCompletedText()}`;
+    }
     control.querySelector(".cycle-end-pending").hidden = cycle == null;
+    control.querySelector('[data-action="cancel-cycle-end"]').hidden = !engine.canCancelCycleEnd;
     setText(control.querySelector(".cycle-end-label"), cycle == null ? "" : `Ending after cycle ${cycle}`);
   }
 }
@@ -1968,6 +2014,12 @@ for (const input of [cyclesInput, minutesInput, secondsInput]) {
   });
 }
 
+cyclesSelect.addEventListener("change", () => {
+  setFreestyleCycles(cyclesSelect.value === "freestyle");
+  syncInputs();
+  renderSetup();
+});
+
 timingSelect.addEventListener("change", () => {
   setTimingMode(timingSelect.value);
   syncInputs();
@@ -2012,6 +2064,7 @@ document.addEventListener("click", (event) => {
     case "end": request("end"); break;
     case "end-after-cycle": endAfterCurrentCycle(); break;
     case "cancel-cycle-end": cancelCycleEnd(); break;
+    case "end-between-cycles": endBetweenCycles(); break;
     case "cancel-confirmation": cancelConfirmation(); break;
     case "confirm": confirm(); break;
     case "practice-again": practiceAgain(); break;
@@ -2225,6 +2278,18 @@ window.addEventListener("beforeunload", (event) => {
 
 /// A backup on its way to the place the practitioner picks: its name and how many practices it holds.
 let androidBackup = null;
+function saveOnPhone(text, name) {
+  androidBackup = { name, count: JSON.parse(text).practices.length };
+  androidApp.saveBackup(name, text);
+}
+
+/// Signing in on the phone: its own account picker opens, and window.androidSignedIn has the answer.
+let androidSignIn = null;
+const askForAccount = () => new Promise((resolve, reject) => {
+  androidSignIn = { resolve, reject };
+  androidApp.signIn();
+});
+
 /// When a finger last lifted from a practice screen.
 let lastTouchAt = -Infinity;
 
@@ -2319,6 +2384,15 @@ if (androidApp) {
     render();
   };
 
+  /// Google's token for the account chosen, or why there is none: "cancelled", "refused" by Google,
+  /// "test-copy" (a debug build, which Google doesn't know), "unavailable", or "failed".
+  window.androidSignedIn = (answer) => {
+    const asked = androidSignIn;
+    androidSignIn = null;
+    if (answer?.token) asked?.resolve(answer.token);
+    else asked?.reject(Object.assign(new Error("No account was chosen."), { code: `phone/${answer?.status ?? "failed"}` }));
+  };
+
   byId("previous-key").textContent = "Vol −";
   byId("next-key").textContent = "Vol +";
   for (const key of document.querySelectorAll(".escape-key")) key.textContent = "Back";
@@ -2357,5 +2431,6 @@ fetch("auth-config.json").then(response => response.json()).then(async config =>
     lock: value => { accountBusy = value; },
     deleted: uid => { for (const [id, item] of pendingHistorySaves) if (item.owner === uid) pendingHistorySaves.delete(id); },
     history: value => { history = value; refreshInsights(); render(); },
+    phone: androidApp && { token: askForAccount, signedOut: () => androidApp.signOut(), save: saveOnPhone },
   });
 }).catch(() => { /* Guest practice remains available if account services cannot load. */ });

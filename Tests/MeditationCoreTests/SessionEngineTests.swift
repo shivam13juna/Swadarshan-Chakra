@@ -40,7 +40,7 @@ final class SessionEngineTests {
     }
 
     func testEndingAfterCycleResumesTheSameStepAndCountsPausesByMode() throws {
-        for config in [configuration(3), try SessionConfiguration(freestyleCycles: 3)] {
+        for config in [configuration(3), try SessionConfiguration(cycles: 3, timing: .freestyle)] {
             var engine = stageEngine()
             engine.begin(config, at: 0)
             for second in 1...3 { engine.nextStage(at: Double(second)) }
@@ -62,7 +62,7 @@ final class SessionEngineTests {
 
     func testScheduledEndSurvivesCardsGoingBackAndConfirmation() throws {
         var engine = SessionEngine()
-        engine.begin(try SessionConfiguration(freestyleCycles: 3), at: 0)
+        engine.begin(try SessionConfiguration(cycles: 3, timing: .freestyle), at: 0)
         engine.endAfterCurrentCycle(at: 1)
         Check.equal(engine.introductionRemaining, 6)
         engine.tick(at: 6)
@@ -162,10 +162,10 @@ final class SessionEngineTests {
         for config in [configuration(), configuration(3, 2), configuration(2, 1, 24), configuration(1, 0, 12)] {
             var engine = stageEngine()
             engine.begin(config, at: 0)
-            for step in 1...(config.cycles * 5) {
+            for step in 1...config.stepCount! {
                 Check.isTrue(engine.tick(at: Double(step) * config.secondsPerStage))
                 Check.equal(engine.completedCycles, step / 5)
-                if step < config.cycles * 5 {
+                if step < config.stepCount! {
                     Check.equal(engine.stageIndex, step % 5)
                     Check.equal(engine.remainingSeconds, config.secondsPerStage)
                 }
@@ -447,7 +447,7 @@ final class SessionEngineTests {
         engine.nextStage(at: 160)
         Check.equal(engine.phase, .complete)
         Check.equal(engine.activeSeconds, 160)
-        Check.lessThan(engine.activeSeconds, engine.configuration.plannedSeconds)
+        Check.lessThan(engine.activeSeconds, engine.configuration.plannedSeconds!)
     }
 
     func testJitterAndBackwardClockCannotMakeNegativeTime() {
@@ -471,6 +471,9 @@ final class SessionEngineTests {
         Check.equal(Stage.all[1].label, "विश्व महाराजन — सतयुग में")
         Check.equal(Stage.all[3].label, "परम पवित्र ब्राह्मण — संगम युग में")
         Check.equal(Set(Stage.all.map(\.assetID)).count, 5)
+        // The part of each picture a window held upright shows (engine-checks.mjs has the same numbers).
+        Check.equal(Stage.all.map(\.uprightFocus), [0.5, 0.5, 0.5, 0.5, 0.22])
+        Check.equal(Stage.all.map(\.uprightZoom), [1, 1.1, 1, 1, 1])
     }
 
     func testDisplayFormattingRoundsCountdownUpAndPracticeDown() {
@@ -492,7 +495,7 @@ final class SessionEngineTests {
         for (oldMinutes, expectedSeconds) in [(1, 12), (5, 60), (7, 84), (10, 120), (120, 1440)] {
             defaults.set(oldMinutes, forKey: "minutesPerCycle")
             // Setup opens in freestyle with the same cycles; the time fields keep the old pace.
-            Check.equal(SessionPreferences.load(from: defaults), try! SessionConfiguration(freestyleCycles: 2))
+            Check.equal(SessionPreferences.load(from: defaults), try! SessionConfiguration(cycles: 2, timing: .freestyle))
             let loaded = SessionPreferences.loadTimed(from: defaults)
             Check.equal(loaded.enteredSeconds, expectedSeconds)
             Check.equal(loaded.timing, .perStep)
@@ -787,7 +790,7 @@ final class SessionEngineTests {
     }
 
     func testFreestyleHasNoTimer() throws {
-        let free = try SessionConfiguration(freestyleCycles: 3)
+        let free = try SessionConfiguration(cycles: 3, timing: .freestyle)
         Check.equal(free.timing, .freestyle)
         Check.isFalse(free.isTimed)
         Check.isTrue(configuration().isTimed)
@@ -796,10 +799,10 @@ final class SessionEngineTests {
         Check.equal(free.enteredSeconds, 0)
         Check.equal(free.secondsPerStage, 0)
         Check.equal(free.secondsPerCycle, 0)
-        Check.equal(free.plannedSeconds, 0)
+        Check.isNil(free.plannedSeconds)
         Check.equal(SessionConfiguration.minuteRange(for: .freestyle), 0...0)
-        Check.throwsError(try SessionConfiguration(freestyleCycles: 0))
-        Check.throwsError(try SessionConfiguration(freestyleCycles: 109))
+        Check.throwsError(try SessionConfiguration(cycles: 0, timing: .freestyle))
+        Check.throwsError(try SessionConfiguration(cycles: 109, timing: .freestyle))
         Check.throwsError(try SessionConfiguration(cycles: 1, timing: .freestyle, minutes: 0, seconds: 5))
         Check.throwsError(try SessionConfiguration(cycles: 1, timing: .freestyle, minutes: 1))
         // There is no time to carry over either way.
@@ -811,7 +814,7 @@ final class SessionEngineTests {
 
     func testFreestyleStepsLastUntilThePractitionerMovesOn() {
         var engine = SessionEngine()
-        engine.begin(try! SessionConfiguration(freestyleCycles: 2), at: 0)
+        engine.begin(try! SessionConfiguration(cycles: 2, timing: .freestyle), at: 0)
         // The cards that open each cycle still last three seconds each.
         Check.isTrue(engine.isIntroducingCycle)
         Check.isFalse(engine.tick(at: 2.9))
@@ -858,7 +861,7 @@ final class SessionEngineTests {
 
     func testFreestylePausesNeverCountAsPractice() {
         var engine = stageEngine()
-        engine.begin(try! SessionConfiguration(freestyleCycles: 1), at: 0)
+        engine.begin(try! SessionConfiguration(cycles: 1, timing: .freestyle), at: 0)
         engine.pause(at: 10)
         Check.isFalse(engine.tick(at: 20))
         engine.resume(at: 40)
@@ -906,7 +909,7 @@ final class SessionEngineTests {
 
         // Escape during the opening cards begins a paused step without counting that pause.
         var cards = SessionEngine()
-        cards.begin(try! SessionConfiguration(freestyleCycles: 1), at: 0)
+        cards.begin(try! SessionConfiguration(cycles: 1, timing: .freestyle), at: 0)
         cards.pause(at: 1.5)
         cards.resume(at: 100)
         cards.tick(at: 105)
@@ -919,7 +922,7 @@ final class SessionEngineTests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         SessionPreferences.save(configuration(3, 1, 30), to: defaults)
-        let free = try! SessionConfiguration(freestyleCycles: 2)
+        let free = try! SessionConfiguration(cycles: 2, timing: .freestyle)
         SessionPreferences.save(free, to: defaults)
         Check.equal(SessionPreferences.load(from: defaults), free)
         // The time fields keep the time last entered, for when a timer is chosen again.
@@ -927,6 +930,165 @@ final class SessionEngineTests {
         SessionPreferences.save(total(4, 20), to: defaults)
         Check.equal(SessionPreferences.load(from: defaults), total(4, 20))
         Check.equal(SessionPreferences.loadTimed(from: defaults), total(4, 20))
+    }
+
+    func testFreestyleCyclesHaveNoNumberToPlan() throws {
+        let timed = try SessionConfiguration(cycles: nil, minutesPerStep: 1, secondsPerStep: 30)
+        let free = try SessionConfiguration(cycles: nil, timing: .freestyle)
+        for open in [timed, free] {
+            Check.isTrue(open.isOpenEnded)
+            Check.isNil(open.stepCount)
+            Check.isNil(open.plannedSeconds)
+        }
+        Check.isFalse(configuration(3).isOpenEnded)
+        // A step's time, and so a cycle's, is known all the same.
+        Check.equal(timed.secondsPerStage, 90)
+        Check.equal(timed.secondsPerCycle, 450)
+        Check.throwsError(try SessionConfiguration(cycles: nil, minutesPerStep: 121))
+        // A total has nothing to be shared among: it is the same pace, given to each step.
+        Check.throwsError(try SessionConfiguration(cycles: nil, timing: .total, minutes: 10))
+        Check.equal(timed.expressed(as: .total), timed)
+        Check.equal(timed.expressed(as: .freestyle), free)
+        Check.equal(free.expressed(as: .perStep), free)
+        Check.equal(total(3, 10).openEnded, try SessionConfiguration(cycles: nil, minutesPerStep: 0, secondsPerStep: 40))
+        Check.equal(configuration(3, 1, 30).openEnded, timed)
+        Check.equal(configuration(3).expressed(as: .freestyle).openEnded, free)
+        Check.equal(timed.openEnded, timed)
+    }
+
+    func testFreestyleCyclesGoOnUntilTheyAreEnded() throws {
+        for config in [try SessionConfiguration(cycles: nil, minutesPerStep: 0, secondsPerStep: 10),
+                       try SessionConfiguration(cycles: nil, timing: .freestyle)] {
+            var engine = stageEngine()
+            engine.begin(config, at: 0)
+            Check.equal(engine.currentCycle, 1)
+            for step in 1...35 {
+                engine.nextStage(at: Double(step) * 5)
+                Check.equal(engine.phase, .running)
+                Check.equal(engine.completedCycles, step / 5)
+                Check.equal(engine.currentCycle, step / 5 + 1)
+            }
+            Check.isNil(engine.endingAfterCycle)
+            // End after this cycle, taken back once, then kept through a step gone back to.
+            engine.nextStage(at: 180)
+            engine.endAfterCurrentCycle(at: 181)
+            Check.equal(engine.endingAfterCycle, 8)
+            Check.isTrue(engine.canCancelCycleEnd)
+            engine.cancelCycleEnd()
+            Check.isNil(engine.endingAfterCycle)
+            engine.pause(at: 182)
+            engine.endAfterCurrentCycle(at: 182)
+            Check.equal(engine.phase, .running)
+            engine.previousStage(at: 183)
+            for step in 1...4 {
+                engine.nextStage(at: 183 + Double(step))
+                Check.equal(engine.phase, .running)
+            }
+            engine.nextStage(at: 190)
+            Check.equal(engine.phase, .complete)
+            Check.equal(engine.completedCycles, 8)
+            Check.equal(engine.currentCycle, 8)
+            Check.equal(engine.stepSeconds.count, 8)
+            Check.equal(engine.configuration, config)
+            // Restarting begins the same freestyle cycles again, with no end asked for.
+            engine.begin(config, at: 200)
+            engine.endAfterCurrentCycle(at: 201)
+            engine.requestConfirmation(.restart, at: 202)
+            engine.confirm(at: 203)
+            Check.isTrue(engine.configuration.isOpenEnded)
+            Check.isNil(engine.endingAfterCycle)
+        }
+    }
+
+    func testFreestyleCyclesEndBetweenCyclesLosingNothing() throws {
+        let config = try SessionConfiguration(cycles: nil, minutesPerStep: 1)
+        /// Space through whole cycles: each step begun from its card, then moved on from ten seconds later.
+        func spun(_ cycles: Int, _ config: SessionConfiguration) -> (engine: SessionEngine, now: TimeInterval) {
+            var engine = SessionEngine()
+            engine.begin(config, at: 0)
+            var now = 0.0
+            for _ in 0..<(cycles * Stage.all.count) {
+                engine.nextStage(at: now + 1)
+                engine.nextStage(at: now + 11)
+                now += 11
+            }
+            return (engine, now)
+        }
+        // On the first cycle's cards nothing has been completed, and a set number of cycles has its own end.
+        Check.isFalse(spun(0, config).engine.isBetweenFreestyleCycles)
+        Check.isTrue(spun(2, configuration(3)).engine.isIntroducingCycle)
+        Check.isFalse(spun(2, configuration(3)).engine.isBetweenFreestyleCycles)
+
+        var (engine, now) = spun(2, config)
+        Check.isTrue(engine.isIntroducingCycle && engine.isBetweenFreestyleCycles)
+        var ended = engine
+        ended.endBetweenCycles()
+        Check.equal(ended.phase, .complete)
+        Check.equal(ended.completedCycles, 2)
+        Check.equal(ended.currentCycle, 2)
+        Check.equal(ended.stageIndex, 4)
+        Check.equal(ended.stepSeconds, [[10, 10, 10, 10, 10], [10, 10, 10, 10, 10]])
+        Check.equal(ended.activeSeconds, 100)
+        Check.isFalse(ended.tick(at: now + 60))
+        Check.isFalse(ended.nextStage(at: now + 60))
+        Check.isFalse(ended.previousStage(at: now + 60))
+        // The first step's own card is still between the cycles; the step isn't, nor a pause, nor a later card.
+        engine.tick(at: now + 3.5)
+        Check.isTrue(engine.isIntroducingStage && engine.isBetweenFreestyleCycles)
+        engine.nextStage(at: now + 4)
+        Check.isFalse(engine.isBetweenFreestyleCycles)
+        let practicing = engine.stepSeconds
+        engine.endBetweenCycles()
+        Check.equal(engine.phase, .running)
+        Check.equal(engine.stepSeconds, practicing)
+        engine.pause(at: now + 5)
+        Check.isFalse(engine.isBetweenFreestyleCycles)
+        engine.nextStage(at: now + 6)
+        Check.isTrue(engine.isIntroducingStage)
+        Check.isFalse(engine.isBetweenFreestyleCycles)
+    }
+
+    func testFreestyleCyclesStopAtTheMostAPracticeHolds() throws {
+        let most = SessionConfiguration.cycleRange.upperBound
+        var engine = stageEngine()
+        engine.begin(try SessionConfiguration(cycles: nil, timing: .freestyle), at: 0)
+        for step in 1...((most - 1) * Stage.all.count) { engine.nextStage(at: Double(step)) }
+        // Its last cycle says so from the start, and that can't be taken back.
+        Check.equal(engine.phase, .running)
+        Check.equal(engine.currentCycle, most)
+        Check.equal(engine.endingAfterCycle, most)
+        Check.isFalse(engine.canCancelCycleEnd)
+        engine.cancelCycleEnd()
+        Check.equal(engine.endingAfterCycle, most)
+        for step in 1...5 { engine.nextStage(at: 1000 + Double(step)) }
+        Check.equal(engine.phase, .complete)
+        Check.equal(engine.completedCycles, most)
+    }
+
+    func testFreestyleCyclesPreferencesKeepTheNumberLastEntered() throws {
+        let suite = "com.swadarshan.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // A number of cycles, one, until a practice begins with freestyle cycles.
+        Check.equal(SessionPreferences.load(from: defaults).cycles, 1)
+        SessionPreferences.save(configuration(7, 1, 30), to: defaults)
+        let open = try SessionConfiguration(cycles: nil, minutesPerStep: 2)
+        SessionPreferences.save(open, to: defaults)
+        Check.equal(SessionPreferences.load(from: defaults), open)
+        Check.equal(SessionPreferences.loadTimed(from: defaults), configuration(7, 2))
+        let free = try SessionConfiguration(cycles: nil, timing: .freestyle)
+        SessionPreferences.save(free, to: defaults)
+        Check.equal(SessionPreferences.load(from: defaults), free)
+        Check.equal(SessionPreferences.loadTimed(from: defaults), configuration(7, 2))
+        // A total last entered waits for a number; beside freestyle cycles it is the same pace, step by step.
+        SessionPreferences.save(total(3, 10), to: defaults)
+        Check.equal(SessionPreferences.load(from: defaults), total(3, 10))
+        SessionPreferences.save(free, to: defaults)
+        Check.equal(SessionPreferences.loadTimed(from: defaults), total(3, 10))
+        defaults.set(false, forKey: "freestyle")
+        Check.equal(SessionPreferences.load(from: defaults), try SessionConfiguration(cycles: nil, minutesPerStep: 0, secondsPerStep: 40))
+        SessionPreferences.save(configuration(4, 2), to: defaults)
+        Check.equal(SessionPreferences.load(from: defaults), configuration(4, 2))
     }
 
     func testSpaceFromAPauseResumesAndMovesOn() {
@@ -955,7 +1117,7 @@ final class SessionEngineTests {
         Check.equal(cards.stepSeconds, [[4, 0, 0, 0, 0]])
         // Freestyle: the pause never counts.
         var free = stageEngine()
-        free.begin(try! SessionConfiguration(freestyleCycles: 1), at: 0)
+        free.begin(try! SessionConfiguration(cycles: 1, timing: .freestyle), at: 0)
         free.tick(at: 10)
         free.pause(at: 10)
         Check.isTrue(free.nextStage(at: 50))
@@ -1031,7 +1193,7 @@ final class SessionEngineTests {
         Check.equal(engine.activeSeconds, 20)
         // Freestyle goes back the same way.
         var free = stageEngine()
-        free.begin(try! SessionConfiguration(freestyleCycles: 1), at: 0)
+        free.begin(try! SessionConfiguration(cycles: 1, timing: .freestyle), at: 0)
         free.nextStage(at: 30)
         free.tick(at: 45)
         Check.isTrue(free.previousStage(at: 45))
@@ -1146,7 +1308,7 @@ final class SessionEngineTests {
         let suite = "com.swadarshan.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let freestyle = try! SessionConfiguration(freestyleCycles: 1)
+        let freestyle = try! SessionConfiguration(cycles: 1, timing: .freestyle)
         Check.equal(SessionPreferences.load(from: defaults), freestyle)
         Check.equal(SessionPreferences.loadTimed(from: defaults), .standard)
         defaults.set(-8, forKey: "cycles")
@@ -1164,7 +1326,7 @@ final class SessionEngineTests {
         SessionPreferences.save(configuration(3, 1, 30), to: defaults)
         Check.equal(SessionPreferences.load(from: defaults), configuration(3, 1, 30))
         SessionPreferences.adoptFreestyleDefault(in: defaults)
-        Check.equal(SessionPreferences.load(from: defaults), try! SessionConfiguration(freestyleCycles: 3))
+        Check.equal(SessionPreferences.load(from: defaults), try! SessionConfiguration(cycles: 3, timing: .freestyle))
         Check.equal(SessionPreferences.loadTimed(from: defaults), configuration(3, 1, 30))
         // Only once: a timer begun afterwards is remembered.
         SessionPreferences.save(total(4, 20), to: defaults)
@@ -1175,6 +1337,6 @@ final class SessionEngineTests {
         let empty = UserDefaults(suiteName: fresh)!
         defer { empty.removePersistentDomain(forName: fresh) }
         SessionPreferences.adoptFreestyleDefault(in: empty)
-        Check.equal(SessionPreferences.load(from: empty), try! SessionConfiguration(freestyleCycles: 1))
+        Check.equal(SessionPreferences.load(from: empty), try! SessionConfiguration(cycles: 1, timing: .freestyle))
     }
 }

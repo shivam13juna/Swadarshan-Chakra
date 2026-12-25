@@ -82,14 +82,20 @@
               <div class="field">
                 <div class="field-row">
                   <div class="field-label">
-                    <label class="field-title" for="cycles-input">Cycles</label>
-                    <p class="field-hint">1–108 rounds</p>
+                    <div class="mode-select">
+                      <select id="cycles-mode" aria-label="Set cycles" title="Set a number of cycles, or go on for as many as you like and end when you choose (freestyle)">
+                        <option value="number">Number of cycles</option>
+                        <option value="freestyle">Freestyle cycles</option>
+                      </select>
+                      <svg class="icon" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg>
+                    </div>
+                    <p id="cycles-hint" class="field-hint">1–108 rounds</p>
                   </div>
                   <div id="cycles-box" class="input-box stepper">
                     <button type="button" class="stepper-button" data-step="-1" aria-label="Decrease cycles">
                       <svg class="icon" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5h6"/></svg>
                     </button>
-                    <input id="cycles-input" class="number-input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="cycles-error">
+                    <input id="cycles-input" class="number-input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="Cycles" aria-describedby="cycles-error">
                     <button type="button" class="stepper-button" data-step="1" aria-label="Increase cycles">
                       <svg class="icon" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5h6M5 2v6"/></svg>
                     </button>
@@ -102,7 +108,7 @@
                 <div class="field-row">
                   <div class="field-label">
                     <div class="mode-select">
-                      <select id="timing-mode" aria-label="Set time" title="Set the time for each step, a total shared by every step, or no timer (freestyle)">
+                      <select id="timing-mode" aria-label="Set time">
                         <option value="perStep">Time per step</option>
                         <option value="total">Total time</option>
                         <option value="freestyle">Freestyle</option>
@@ -403,7 +409,7 @@
               </div>
             </div>
           </div>
-          <p class="history-footer"><span class="web-only">Guest history stays in this browser · Optional account sync · No tracking</span><span class="android-only">History stays on this phone · No tracking</span></p>
+          <p class="history-footer"><span class="web-only">Guest history stays in this browser · Optional account sync · No tracking</span><span class="android-only">Guest history stays on this phone · Optional account sync · No tracking</span></p>
         </section>
       </div>
     </section>
@@ -423,6 +429,7 @@
       </div>
       <div class="cycle-end-control card-cycle-end" data-cycle-end>
         <button type="button" class="artwork-button" data-action="end-after-cycle">End after this cycle</button>
+        <button type="button" class="artwork-button" data-action="end-between-cycles" hidden>End now</button>
         <div class="cycle-end-pending" hidden><span class="cycle-end-label"></span><button type="button" class="artwork-button" data-action="cancel-cycle-end" aria-label="Cancel scheduled end">Cancel</button></div>
       </div>
     </section>
@@ -442,6 +449,7 @@
       </div>
       <div class="cycle-end-control card-cycle-end" data-cycle-end>
         <button type="button" class="artwork-button" data-action="end-after-cycle">End after this cycle</button>
+        <button type="button" class="artwork-button" data-action="end-between-cycles" hidden>End now</button>
         <div class="cycle-end-pending" hidden><span class="cycle-end-label"></span><button type="button" class="artwork-button" data-action="cancel-cycle-end" aria-label="Cancel scheduled end">Cancel</button></div>
       </div>
     </section>

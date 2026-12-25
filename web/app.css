@@ -238,7 +238,8 @@ button { cursor: pointer; }
   height: 51px;
 }
 
-/* The chakra turns once a minute in a soft gold halo, as in the Mac app's header. */
+/* The chakra turns once a minute in a soft gold halo, as in the Mac app's header. Fifteen small turns a second
+   look as smooth as sixty at this size, and leave the screen still in between: a phone's battery notices. */
 .brand-mark,
 .cycle-mark {
   position: relative;
@@ -265,8 +266,11 @@ button { cursor: pointer; }
   display: block;
   width: 100%;
   height: 100%;
-  animation: brand-turn 60s linear infinite;
+  animation: brand-turn 60s steps(900) infinite;
 }
+
+/* Behind a panel it holds still, or every turn would have the whole page behind the panel blurred again. */
+body:has(dialog[open]) .brand-mark img { animation-play-state: paused; }
 
 @keyframes brand-turn {
   to { transform: rotate(1turn); }
@@ -820,8 +824,6 @@ button { cursor: pointer; }
   min-width: 0;
 }
 
-.field-title { font-size: 13px; font-weight: 500; }
-
 .field-hint { color: var(--muted); font-size: 11px; }
 
 .field-error {
@@ -920,6 +922,9 @@ button { cursor: pointer; }
 .mode-select select:hover { background: rgba(245, 237, 217, 0.11); border-color: rgba(245, 237, 217, 0.4); }
 .mode-select select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .mode-select option { background: var(--panel); color: var(--ivory); }
+/* In setup it never reaches the number beside it, whatever font the browser has. */
+.field-label .mode-select,
+.field-label .mode-select select { max-width: 100%; }
 
 .mode-select .icon {
   position: absolute;
@@ -993,6 +998,11 @@ button { cursor: pointer; }
   line-height: 1.45;
 }
 
+/* Lower, where a mouse points at them, so that setup fits the smallest window (FieldMenu). */
+@media (hover: hover) and (pointer: fine) and (max-height: 849px) {
+  .setup-fields .mode-select select { padding-block: 0; height: 28px; }
+}
+
 /* Smaller windows (MeditationView's compact layout) */
 @media (max-width: 1179px), (max-height: 849px) {
   .overview { --gutter: 26px; gap: 13px; padding: 20px var(--gutter); }
@@ -1007,7 +1017,7 @@ button { cursor: pointer; }
   .setup-intro { gap: 6px; }
   .setup-panel .setup-title { font-size: 26px; }
   .setup-title { font-size: 28px; }
-  .setup-fields { gap: 14px; }
+  .setup-fields { gap: 10px; }
   .setup-panel .summary { padding: 8px; }
   .summary-panel { --summary-gap: 12px; --column-gap: 28px; padding: 22px; }
   .completion { gap: 14px; }
@@ -1198,18 +1208,29 @@ button { cursor: pointer; }
 
 .stage-layer .stage-large { opacity: 0; transition: opacity 0.4s ease-out; }
 
-/* A screen held upright, as a phone is, shows each picture whole on a soft, dim copy of itself: filling it
-   would crop away the figures at either side. Turned sideways, the picture fills the screen again. */
-.stage-layer .stage-backdrop { display: none; }
-
+/* A screen held upright, as a phone is, is filled too, with the part of each picture that matters most
+   (uprightFocus and uprightZoom in engine.js). */
 @media (max-aspect-ratio: 4/5) {
-  .stage-layer .stage-backdrop {
-    display: block;
-    filter: blur(36px) brightness(0.45) saturate(1.15);
-    transform: scale(1.25);
+  .stage-layer img {
+    top: calc(50% - 50% * var(--upright-zoom));
+    height: calc(100% * var(--upright-zoom));
+    object-position: var(--upright-focus) 50%;
   }
+}
 
-  .stage-layer img:not(.stage-backdrop) { object-fit: contain; }
+/* There, and in a narrow window, the text stands over the picture's subject rather than beside it, so its
+   shade is deeper, and begins softly; behind the narrow window's column of text and buttons it is as tall
+   as the column. */
+@media (max-aspect-ratio: 4/5), (max-width: 759px) {
+  .stage .stage-shade-bottom {
+    height: min(40%, 400px);
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.05) 8%, rgba(0, 0, 0, 0.2) 18%, rgba(0, 0, 0, 0.42) 30%,
+      rgba(0, 0, 0, 0.57) 42%, rgba(0, 0, 0, 0.64) 62%, rgba(0, 0, 0, 0.78));
+  }
+}
+
+@media (max-width: 759px) {
+  .stage .stage-shade-bottom { height: min(100%, 520px); }
 }
 .stage-layer .stage-large.is-loaded { opacity: 1; }
 
@@ -2138,7 +2159,7 @@ button { cursor: pointer; }
 .account-welcome #account-body { align-items: center; gap: 22px; text-align: center; }
 .account-welcome .account-heading { flex-direction: column; gap: 22px; padding: 0 10px; }
 .account-welcome .account-mark { width: 56px; height: 56px; }
-.account-welcome .account-intro { max-width: 30ch; color: var(--muted); font-size: 14px; }
+.account-welcome .account-intro { max-width: 30ch; color: var(--muted); font-size: 14px; text-wrap: balance; }
 .account-welcome .account-status { align-self: stretch; }
 .account-sign-in { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px 0; }
 .account-welcome .account-footnote { padding-top: 18px; width: 100%; border-top: 1px solid rgba(217, 184, 117, 0.14); }
@@ -2164,6 +2185,10 @@ button { cursor: pointer; }
 .android-app .stage .hints .shortcut:not(.keyboard-only) { display: inline-flex; }
 .android-app .android-hint { display: block; flex-basis: 100%; color: rgba(255, 255, 255, 0.85); font-size: 11px; line-height: 1.45; }
 .android-app .hints { flex-wrap: wrap; row-gap: 9px; }
+/* Turned sideways, the hints stand beside the step's name, no wider than their own longest line. */
+@media (min-width: 760px) {
+  .android-app .stage .hints { justify-content: flex-end; max-width: 410px; text-align: right; }
+}
 .android-app .cycle-card,
 .android-app .dial-card,
 .android-app .stage { touch-action: none; -webkit-user-select: none; user-select: none; }

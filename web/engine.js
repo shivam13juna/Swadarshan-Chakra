@@ -2,12 +2,16 @@
 // Mac app. Keep the two in step: Tests/web/engine-checks.mjs mirrors the Swift core checks.
 
 /// The owner's five pictures, in order.
+/// `uprightFocus` and `uprightZoom` are how a picture fills a screen held upright, as a phone is, which shows
+/// only a part of its width: how far across that part lies, from 0 at the left edge to 1 at the right, and how
+/// much closer the picture is drawn. The second is drawn closer to leave out its golden frame; the fifth has a
+/// figure at either side, and keeps the one beneath the light.
 export const STAGES = Object.freeze([
-  { id: 1, title: "बीज रूप", context: "परमधाम में", transliteration: "Beej roop paramdham me" },
-  { id: 2, title: "विश्व महाराजन", context: "सतयुग में", transliteration: "Vishwa Maharajan satyug me" },
-  { id: 3, title: "पूज्य स्वरूप", context: "द्वापर युग में", transliteration: "Pujya Swaroop dwapar yug me" },
-  { id: 4, title: "परम पवित्र ब्राह्मण", context: "संगम युग में", transliteration: "Param Pavitra Brahmin Sangam Yug me" },
-  { id: 5, title: "फरिश्ता स्वरूप", context: "", transliteration: "Farishta swaroop" },
+  { id: 1, title: "बीज रूप", context: "परमधाम में", transliteration: "Beej roop paramdham me", uprightFocus: 0.5, uprightZoom: 1 },
+  { id: 2, title: "विश्व महाराजन", context: "सतयुग में", transliteration: "Vishwa Maharajan satyug me", uprightFocus: 0.5, uprightZoom: 1.1 },
+  { id: 3, title: "पूज्य स्वरूप", context: "द्वापर युग में", transliteration: "Pujya Swaroop dwapar yug me", uprightFocus: 0.5, uprightZoom: 1 },
+  { id: 4, title: "परम पवित्र ब्राह्मण", context: "संगम युग में", transliteration: "Param Pavitra Brahmin Sangam Yug me", uprightFocus: 0.5, uprightZoom: 1 },
+  { id: 5, title: "फरिश्ता स्वरूप", context: "", transliteration: "Farishta swaroop", uprightFocus: 0.22, uprightZoom: 1 },
 ].map((stage) => Object.freeze(stage)));
 
 export const stageLabel = (stage) => (stage.context ? `${stage.title} — ${stage.context}` : stage.title);
@@ -36,8 +40,9 @@ export class SessionConfiguration {
     return [0, 0]; // Freestyle: no time is entered.
   }
 
-  constructor(cycles, timing, minutes, seconds = 0) {
-    if (!within(cycles, SessionConfiguration.cycleRange)) throw new ValidationError("cycles");
+  constructor(cycles, timing, minutes = 0, seconds = 0) {
+    // A total can't be shared among a number of steps nobody knows.
+    if (cycles === null ? timing === TOTAL : !within(cycles, SessionConfiguration.cycleRange)) throw new ValidationError("cycles");
     if (![PER_STEP, TOTAL, FREESTYLE].includes(timing)) throw new ValidationError("timing");
     if (!within(minutes, SessionConfiguration.minuteRange(timing))) throw new ValidationError("minutes");
     if (!within(seconds, SessionConfiguration.secondRange)) throw new ValidationError("seconds");
@@ -52,6 +57,8 @@ export class SessionConfiguration {
     } else if (entered !== 0) {
       throw new ValidationError("duration");
     }
+    /// How many cycles to practice, or null for freestyle cycles: one after another, until the practitioner
+    /// ends the practice.
     this.cycles = cycles;
     this.timing = timing;
     /// Whole seconds as entered: one step's time, or the time for all cycles together. None in freestyle.
@@ -74,7 +81,10 @@ export class SessionConfiguration {
 
   /// Whether the steps are timed. In freestyle, a step ends only when the practitioner moves on.
   get isTimed() { return this.timing !== FREESTYLE; }
-  get stepCount() { return this.cycles * STAGES.length; }
+  /// Whether the cycles are freestyle, with no number set.
+  get isOpenEnded() { return this.cycles === null; }
+  /// The steps of every cycle together, or null without a set number.
+  get stepCount() { return this.isOpenEnded ? null : this.cycles * STAGES.length; }
   get enteredMinutes() { return Math.floor(this.enteredSeconds / 60); }
   get enteredSecondsComponent() { return this.enteredSeconds % 60; }
 
@@ -89,22 +99,30 @@ export class SessionConfiguration {
     return this.timing === TOTAL ? this.enteredSeconds / this.cycles : 0;
   }
 
+  /// The whole practice's time, or null with nothing to add up to it: no timer, or no set number of cycles.
   get plannedSeconds() {
-    if (this.timing === PER_STEP) return this.enteredSeconds * this.stepCount;
-    return this.timing === TOTAL ? this.enteredSeconds : 0;
+    if (this.timing === PER_STEP) return this.isOpenEnded ? null : this.enteredSeconds * this.stepCount;
+    return this.timing === TOTAL ? this.enteredSeconds : null;
   }
 
   /// The same practice, entered the other way. A total that does not divide evenly rounds each
   /// step to the nearest second; a per-step practice longer than ten hours becomes the ten-hour total.
   /// Freestyle has no time to carry over: as freestyle a practice keeps only its cycles, and a
-  /// freestyle practice stays as it is.
+  /// freestyle practice stays as it is. So does one without a set number of cycles, which has no total.
   expressed(timing) {
     if (timing === this.timing || !this.isTimed) return this;
     if (timing === FREESTYLE) return SessionConfiguration.freestyle(this.cycles);
+    if (timing === TOTAL && this.isOpenEnded) return this;
     const seconds = timing === TOTAL
       ? Math.min(this.enteredSeconds * this.stepCount, SessionConfiguration.maximumTotalSeconds)
       : Math.max(1, Math.round(this.secondsPerStage));
     return new SessionConfiguration(this.cycles, timing, Math.floor(seconds / 60), seconds % 60);
+  }
+
+  /// The same practice in freestyle cycles, at the same pace: a total becomes the time it gave each step.
+  get openEnded() {
+    const paced = this.timing === TOTAL ? this.expressed(PER_STEP) : this;
+    return new SessionConfiguration(null, paced.timing, paced.enteredMinutes, paced.enteredSecondsComponent);
   }
 
   /// ASCII digits only: a decimal, sign, blank, or embedded whitespace is not a whole number.
@@ -189,7 +207,9 @@ export class SessionEngine {
     this.configuration = SessionConfiguration.standard;
     this.stageIndex = 0;
     this.completedCycles = 0;
-    // The requested final cycle; the original plan and each step's duration stay intact.
+    /// The requested final cycle; the original plan and each step's duration stay intact. Null means to finish
+    /// the whole plan or, in freestyle cycles, to go on. Those end by themselves only at the most cycles one
+    /// practice can hold, which its last cycle says here from the start.
     this.endingAfterCycle = null;
     this.remainingSeconds = 60;
     this.introductionRemaining = 0;
@@ -210,7 +230,10 @@ export class SessionEngine {
   }
 
   get currentStage() { return STAGES[this.stageIndex]; }
-  get currentCycle() { return this.phase === "complete" ? this.completedCycles : Math.min(this.completedCycles + 1, this.configuration.cycles); }
+  get currentCycle() {
+    return this.phase === "complete" ? this.completedCycles
+      : Math.min(this.completedCycles + 1, this.configuration.cycles ?? Infinity);
+  }
   /// A card is showing, before the step at stageIndex.
   get isIntroducing() { return this.phase === "running" && this.introductionRemaining > 0; }
   /// The "Cycle N" card, the first of the two before a cycle's first step.
@@ -221,6 +244,15 @@ export class SessionEngine {
   get isIntroducingStage() { return this.isIntroducing && !this.isIntroducingCycle; }
   /// There is a step before this one to go back to: any step but the practice's first.
   get hasPreviousStage() { return this.stageIndex > 0 || this.completedCycles > 0; }
+  /// Whether the practice can end right here with nothing lost: in freestyle cycles, on the cards that open
+  /// another cycle, before any of it is practiced.
+  get isBetweenFreestyleCycles() {
+    return this.configuration.isOpenEnded && this.isIntroducing && this.stageIndex === 0 && this.completedCycles > 0;
+  }
+  /// Whether a requested end can be taken back: always, but for the most cycles one practice can hold.
+  get canCancelCycleEnd() {
+    return this.endingAfterCycle != null && this.endingAfterCycle < SessionConfiguration.cycleRange[1];
+  }
   /// The share of this step's time already practiced, from 0 to 1. A freestyle step has no time to share.
   get progress() {
     if (!this.configuration.isTimed) return 0;
@@ -400,7 +432,19 @@ export class SessionEngine {
   }
 
   cancelCycleEnd() {
-    if (["running", "paused"].includes(this.phase)) this.endingAfterCycle = null;
+    if (["running", "paused"].includes(this.phase) && this.canCancelCycleEnd) this.endingAfterCycle = null;
+  }
+
+  /// Ends freestyle cycles between two of them, as the fifth step of the last one would have: that cycle's
+  /// card has opened another, and none of it has been practiced.
+  endBetweenCycles() {
+    if (!this.isBetweenFreestyleCycles) return;
+    this.transitionCount += 1;
+    this.stepSeconds.pop();
+    this.stageIndex = STAGES.length - 1;
+    this.introductionRemaining = 0;
+    this.remainingSeconds = 0;
+    this.phase = "complete";
   }
 
   cancelConfirmation(now) {
@@ -473,6 +517,9 @@ export class SessionEngine {
       }
       this.stageIndex = 0;
       this.stepSeconds.push(noTime());
+      if (this.configuration.isOpenEnded && this.currentCycle === SessionConfiguration.cycleRange[1]) {
+        this.endingAfterCycle = this.currentCycle;
+      }
     } else {
       this.stageIndex += 1;
     }
@@ -490,10 +537,12 @@ export class SessionEngine {
 }
 
 /// The practice last begun: freestyle, or timed as last entered. Freestyle until a timed practice is begun.
+/// Its cycles are the number last entered or, once a practice has begun with them, freestyle too.
 /// `read(key)` returns a string or null.
 export function loadPreferences(read) {
   const timed = loadTimedPreferences(read);
-  return read("freestyle") !== "false" ? SessionConfiguration.freestyle(timed.cycles) : timed;
+  const saved = read("freestyle") !== "false" ? timed.expressed(FREESTYLE) : timed;
+  return read("freestyleCycles") === "true" ? saved.openEnded : saved;
 }
 
 /// Freestyle became the default in 1.8.4. Settings saved before then return to it once, keeping their
@@ -504,7 +553,8 @@ export function adoptFreestyleDefault(read, write) {
   write("freestyleIsDefault", "true");
 }
 
-/// The time last entered, per step or in total. Freestyle keeps it for when a timer is chosen again.
+/// The time last entered, per step or in total, and the number of cycles. Freestyle keeps each for when a timer,
+/// or a number, is chosen again.
 export function loadTimedPreferences(read) {
   const integer = (key) => {
     const value = Number.parseInt(read(key) ?? "", 10);
@@ -525,8 +575,10 @@ export function loadTimedPreferences(read) {
 }
 
 /// `write(key, value)` stores one setting. Freestyle saves its cycles and leaves the time last entered as it is.
+/// Freestyle cycles leave the number.
 export function savePreferences(configuration, write) {
-  write("cycles", String(configuration.cycles));
+  if (!configuration.isOpenEnded) write("cycles", String(configuration.cycles));
+  write("freestyleCycles", String(configuration.isOpenEnded));
   write("freestyle", String(!configuration.isTimed));
   if (!configuration.isTimed) return;
   write("timingMode", configuration.timing);

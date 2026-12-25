@@ -1,4 +1,7 @@
 <resources>
     <!-- The website's background (#070A15, its theme-color). -->
     <color name="night">#FF070A15</color>
+    <!-- Its panels and its gold, for the questions the phone asks in the app's name. -->
+    <color name="panel">#FF10141F</color>
+    <color name="gold">#FFD9B875</color>
 </resources>

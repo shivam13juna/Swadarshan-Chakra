@@ -27,6 +27,8 @@ Google's desktop OAuth flow permits browser authorization with a loopback callba
 
 The packaged-app checks also verify that OAuth configuration comes from the embedded app resources, not SwiftPM’s build-directory fallback, and exercise a temporary Keychain item and a simulated browser callback without using a real Google account. This establishes local callback/storage feasibility, not approval of the real Google OAuth configuration.
 
+- The Android app (since 1.8.6) runs the website's `account.js` and signs in with the phone's own account picker, because Google's sign-in page doesn't open inside an app. See [android.md](android.md#google-sign-in-and-sync). Its practices are marked `Android`; earlier ones from the app say `web`.
+
 ## Protocol and storage
 
 Each practice is stored at `users/{uid}/practices/{documentKey}`. The key is the unpadded base64url encoding of the original ID's UTF-8 bytes, supporting IDs from old backups. Its payload is:
@@ -36,7 +38,7 @@ id, schemaVersion: 1, originInstallationId, writerRevision,
 operationId, deleted, record, updatedAt
 ```
 
-`record` contains the existing backup fields (`id`, original offset-bearing `start`, `seconds`, `cycles`, `planned`, `timing`, optional `steps`, `cycleSteps`, `device`, `manual`). `cycleSteps` (since 1.8.4) is flat, five numbers per completed cycle; the rules check its length (`cycles × 5`) and keep it off manual entries, and the apps check each number when reading, as they do for backups. A tombstone has `deleted: true` and `record: null`. `updatedAt` is a Firestore server timestamp, not the device clock.
+`record` contains the existing backup fields (`id`, original offset-bearing `start`, `seconds`, `cycles`, `planned`, `timing`, optional `steps`, `cycleSteps`, `device`, `manual`). `planned` is the number of cycles set; for freestyle cycles (since 1.8.6), as for manual entries, it equals `cycles`. `cycleSteps` (since 1.8.4) is flat, five numbers per completed cycle; the rules check its length (`cycles × 5`) and keep it off manual entries, and the apps check each number when reading, as they do for backups. A tombstone has `deleted: true` and `record: null`. `updatedAt` is a Firestore server timestamp, not the device clock.
 
 An originating installation increases `writerRevision` for every durable change. An upload transaction or conditional REST commit accepts a greater revision from that origin even if its duration is shorter. Retries of the same operation are idempotent. Older revisions cannot restore discarded cycles. A callback acknowledging revision 1 cannot remove locally pending revision 2. Same-revision conflicts and different-origin collisions preserve the local payload separately for export and review. The backup merge's “longer duration wins” behavior is not used for sync.
 
@@ -88,6 +90,8 @@ npm run test:emulators
 The security tests cover guests, cross-user access, invalid payloads, origin changes, lower/same revisions, cycle tombstones, restores, recent-auth deletion, marker immutability, and stale writes after deletion. Pure storage tests cover concurrent transactions, rollback, account boundaries, queued acknowledgements, and conflicts. The existing engine/history/browser checks protect guest practice and cycle-ending behavior.
 
 Local validation: 70 Swift core checks (1,119 assertions), 37 web engine checks, 15 web history checks, 5 sync/storage tests, the Firestore rule suite, 12 emulator-backed account browser checks, 86 guest browser checks, 12 packaged callback/Keychain/resource checks, the packaged history suite, and native REST emulator round trips passed.
+
+Since 1.8.6 the same run also opens the page as the Android app bundles it, beside the website, with a stand-in for the phone's account picker (`Tests/auth/android-page-checks.mjs`): 33 checks in all. They cover a closed picker, a refusal by Google, a debug build, signing in, adding guest practices, sync in both directions, a practice made offline, staying signed in, export, sign-out, and deletion.
 
 Run the account browser fixture with `CHROME_BIN` pointing to a Chrome/headless-shell executable: `firebase emulators:exec --project demo-chakra --only auth,firestore 'node --test Tests/auth/emulator-checks.mjs && node Tests/auth/browser-checks.mjs'`. It uses an isolated temporary profile, only fixture accounts, and production CSP plus local emulator connections. It checks guest migration consent, acknowledged manual practice, account switching deferred during practice, account separation/restoration, deletion-cache clearing, and mobile layout.
 

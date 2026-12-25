@@ -25,6 +25,8 @@ function near(actual, expected, what = "value") {
 const perStep = (cycles, minutes, seconds = 0) => new Config(cycles, PER_STEP, minutes, seconds);
 const total = (cycles, minutes, seconds = 0) => new Config(cycles, TOTAL, minutes, seconds);
 const stageEngine = () => new SessionEngine(0);
+/// The same practice: its cycles, how its time is set, and the time entered.
+const same = (actual, expected, what = "practice") => equal(JSON.stringify(actual), JSON.stringify(expected), what);
 
 check("ending after this cycle keeps the original pace", () => {
   for (const config of [perStep(3, 0, 10), total(3, 2, 30), total(3, 0, 17)]) {
@@ -143,6 +145,9 @@ check("five forms in order", () => {
   equal(STAGES.length, 5, "count");
   equal(STAGES[3].context, "संगम युग में", "stage 4 context");
   equal(STAGES[4].context, "", "stage 5 context");
+  // The part of each picture a screen held upright shows (SessionEngineTests.swift has the same numbers).
+  equal(STAGES.map((stage) => stage.uprightFocus).join(), "0.5,0.5,0.5,0.5,0.22", "upright focus");
+  equal(STAGES.map((stage) => stage.uprightZoom).join(), "1,1.1,1,1,1", "upright zoom");
 });
 
 check("per-step timing", () => {
@@ -484,7 +489,7 @@ check("freestyle has no timer", () => {
   equal(perStep(1, 1).isTimed, true, "per step is timed");
   equal(free.stepCount, 15, "steps");
   equal(free.secondsPerStage, 0, "per step");
-  equal(free.plannedSeconds, 0, "planned");
+  equal(free.plannedSeconds, null, "nothing planned");
   equal(Config.minuteRange(FREESTYLE)[1], 0, "no minutes");
   equal(Config.make(0, FREESTYLE, 0), null, "zero cycles");
   equal(Config.make(1, FREESTYLE, 0, 5), null, "no time allowed");
@@ -782,6 +787,165 @@ check("freestyle keeps the time last entered", () => {
   equal(timed.enteredSeconds, 90, "1:30 per step");
   savePreferences(total(4, 20), write);
   equal(loadPreferences(read).timing, TOTAL, "a timer again");
+});
+
+check("freestyle cycles have no number to plan", () => {
+  const timed = new Config(null, PER_STEP, 1, 30);
+  const free = Config.freestyle(null);
+  for (const open of [timed, free]) {
+    equal(open.isOpenEnded, true, "open-ended");
+    equal(open.stepCount, null, "no number of steps");
+    equal(open.plannedSeconds, null, "no planned time");
+  }
+  equal(perStep(3, 1).isOpenEnded, false, "a set number");
+  // A step's time, and so a cycle's, is known all the same.
+  equal(timed.secondsPerStage, 90, "per step");
+  equal(timed.secondsPerCycle, 450, "per cycle");
+  equal(Config.make(null, PER_STEP, 121), null, "too long a step");
+  equal(Config.make(undefined, PER_STEP, 1), null, "undefined is no choice of cycles");
+  // A total has nothing to be shared among: it is the same pace, given to each step.
+  equal(Config.make(null, TOTAL, 10), null, "no total");
+  equal(timed.expressed(TOTAL), timed, "stays per step");
+  same(timed.expressed(FREESTYLE), free, "without the timer");
+  equal(free.expressed(PER_STEP), free, "no time to carry over");
+  same(total(3, 10).openEnded, new Config(null, PER_STEP, 0, 40), "a total's pace");
+  same(perStep(3, 1, 30).openEnded, timed, "the same time per step");
+  same(perStep(3, 1).expressed(FREESTYLE).openEnded, free, "freestyle both ways");
+  same(timed.openEnded, timed, "already open-ended");
+});
+
+check("freestyle cycles go on until they are ended", () => {
+  for (const config of [new Config(null, PER_STEP, 0, 10), Config.freestyle(null)]) {
+    const engine = stageEngine();
+    engine.begin(config, 0);
+    equal(engine.currentCycle, 1, "the first cycle");
+    for (let step = 1; step <= 35; step++) {
+      engine.nextStage(step * 5);
+      equal(engine.phase, "running", `after step ${step}`);
+      equal(engine.completedCycles, Math.floor(step / 5), "completed");
+      equal(engine.currentCycle, Math.floor(step / 5) + 1, "current");
+    }
+    equal(engine.endingAfterCycle, null, "no end in sight");
+    // End after this cycle, taken back once, then kept through a step gone back to.
+    engine.nextStage(180);
+    engine.endAfterCurrentCycle(181);
+    equal(engine.endingAfterCycle, 8, "after this cycle");
+    equal(engine.canCancelCycleEnd, true, "can be taken back");
+    engine.cancelCycleEnd();
+    equal(engine.endingAfterCycle, null, "taken back");
+    engine.pause(182);
+    engine.endAfterCurrentCycle(182);
+    equal(engine.phase, "running", "resumed");
+    engine.previousStage(183);
+    for (let step = 1; step <= 4; step++) {
+      engine.nextStage(183 + step);
+      equal(engine.phase, "running", "the rest of the cycle");
+    }
+    engine.nextStage(190);
+    equal(engine.phase, "complete", "ended");
+    equal(engine.completedCycles, 8, "eight cycles");
+    equal(engine.currentCycle, 8, "the last");
+    equal(engine.stepSeconds.length, 8, "a row each");
+    equal(engine.configuration, config, "as chosen");
+    // Restarting begins the same freestyle cycles again, with no end asked for.
+    engine.begin(config, 200);
+    engine.endAfterCurrentCycle(201);
+    engine.requestConfirmation("restart", 202);
+    engine.confirm(203);
+    equal(engine.configuration.isOpenEnded, true, "still freestyle");
+    equal(engine.endingAfterCycle, null, "no end asked for");
+  }
+});
+
+check("freestyle cycles end between cycles, losing nothing", () => {
+  const config = new Config(null, PER_STEP, 1);
+  /// Space through whole cycles: each step begun from its card, then moved on from ten seconds later.
+  const spun = (cycles, chosen) => {
+    const engine = new SessionEngine();
+    engine.begin(chosen, 0);
+    let now = 0;
+    for (let step = 0; step < cycles * STAGES.length; step++) {
+      engine.nextStage(now + 1);
+      engine.nextStage(now + 11);
+      now += 11;
+    }
+    return { engine, now };
+  };
+  // On the first cycle's cards nothing has been completed, and a set number of cycles has its own end.
+  equal(spun(0, config).engine.isBetweenFreestyleCycles, false, "first cycle");
+  equal(spun(2, perStep(3, 1)).engine.isIntroducingCycle, true, "third card");
+  equal(spun(2, perStep(3, 1)).engine.isBetweenFreestyleCycles, false, "a set number");
+
+  const { engine: ended, now } = spun(2, config);
+  equal(ended.isIntroducingCycle && ended.isBetweenFreestyleCycles, true, "on the cycle's card");
+  ended.endBetweenCycles();
+  equal(ended.phase, "complete", "ended");
+  equal(ended.completedCycles, 2, "two cycles");
+  equal(ended.currentCycle, 2, "the last");
+  equal(ended.stageIndex, 4, "the last step");
+  equal(JSON.stringify(ended.stepSeconds), "[[10,10,10,10,10],[10,10,10,10,10]]", "no row for the third");
+  equal(ended.activeSeconds, 100, "all of it kept");
+  equal(ended.tick(now + 60), false, "stays finished");
+  equal(ended.nextStage(now + 60), false, "stays finished");
+  equal(ended.previousStage(now + 60), false, "stays finished");
+  // The first step's own card is still between the cycles; the step isn't, nor a pause, nor a later card.
+  const { engine } = spun(2, config);
+  engine.tick(now + 3.5);
+  equal(engine.isIntroducingStage && engine.isBetweenFreestyleCycles, true, "on step 1's card");
+  engine.nextStage(now + 4);
+  equal(engine.isBetweenFreestyleCycles, false, "on step 1");
+  const practicing = JSON.stringify(engine.stepSeconds);
+  engine.endBetweenCycles();
+  equal(engine.phase, "running", "goes on");
+  equal(JSON.stringify(engine.stepSeconds), practicing, "untouched");
+  engine.pause(now + 5);
+  equal(engine.isBetweenFreestyleCycles, false, "paused");
+  engine.nextStage(now + 6);
+  equal(engine.isIntroducingStage, true, "step 2's card");
+  equal(engine.isBetweenFreestyleCycles, false, "in the cycle");
+});
+
+check("freestyle cycles stop at the most a practice holds", () => {
+  const most = Config.cycleRange[1];
+  const engine = stageEngine();
+  engine.begin(Config.freestyle(null), 0);
+  for (let step = 1; step <= (most - 1) * STAGES.length; step++) engine.nextStage(step);
+  // Its last cycle says so from the start, and that can't be taken back.
+  equal(engine.phase, "running", "the last cycle");
+  equal(engine.currentCycle, most, "current");
+  equal(engine.endingAfterCycle, most, "says it ends");
+  equal(engine.canCancelCycleEnd, false, "for good");
+  engine.cancelCycleEnd();
+  equal(engine.endingAfterCycle, most, "still ends");
+  for (let step = 1; step <= 5; step++) engine.nextStage(1000 + step);
+  equal(engine.phase, "complete", "ended");
+  equal(engine.completedCycles, most, "all kept");
+});
+
+check("freestyle cycles keep the number last entered", () => {
+  const stored = new Map();
+  const write = (key, value) => stored.set(key, value);
+  const read = (key) => stored.get(key) ?? null;
+  // A number of cycles, one, until a practice begins with freestyle cycles.
+  equal(loadPreferences(read).cycles, 1, "a number at first");
+  savePreferences(perStep(7, 1, 30), write);
+  const open = new Config(null, PER_STEP, 2);
+  savePreferences(open, write);
+  same(loadPreferences(read), open, "freestyle cycles again");
+  same(loadTimedPreferences(read), perStep(7, 2), "the number waits");
+  const free = Config.freestyle(null);
+  savePreferences(free, write);
+  same(loadPreferences(read), free, "freestyle both ways");
+  same(loadTimedPreferences(read), perStep(7, 2), "number and time wait");
+  // A total last entered waits for a number; beside freestyle cycles it is the same pace, step by step.
+  savePreferences(total(3, 10), write);
+  same(loadPreferences(read), total(3, 10), "a number again");
+  savePreferences(free, write);
+  same(loadTimedPreferences(read), total(3, 10), "the total waits");
+  write("freestyle", "false");
+  same(loadPreferences(read), new Config(null, PER_STEP, 0, 40), "the same pace");
+  savePreferences(perStep(4, 2), write);
+  same(loadPreferences(read), perStep(4, 2), "a number, as before");
 });
 
 check("saved settings", () => {

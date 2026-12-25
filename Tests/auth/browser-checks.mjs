@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
+import { androidPageChecks } from './android-page-checks.mjs';
 
 const root = process.cwd();
 await mkdir('.artifacts/auth-browser/site', {recursive:true});
@@ -15,16 +16,23 @@ await writeFile('.artifacts/auth-browser/site/index.html', '<!doctype html><meta
 await build({entryPoints:['Tests/auth/browser-fixture.js'],bundle:true,format:'esm',outfile:'.artifacts/auth-browser/site/fixture.js'});
 const out = resolve('.artifacts/auth-browser');
 await mkdir(out, { recursive: true });
+// The page as the Android app bundles it, under /app/, with the policy its activity serves it with.
+await rm('.artifacts/auth-browser/site/app', {recursive:true,force:true});
+await cp('web', '.artifacts/auth-browser/site/app', {recursive:true});
+await writeFile('.artifacts/auth-browser/site/app/auth-config.json', JSON.stringify({enabled:true,firebase:{apiKey:'demo',authDomain:'localhost',projectId:'demo-chakra',appId:'demo'}}));
+await build({entryPoints:['Tests/auth/android-account.js'],bundle:true,format:'esm',outfile:'.artifacts/auth-browser/site/app/account.js'});
+const activity = await readFile('android/app/src/main/java/com/swadarshan/chakra/MainActivity.kt', 'utf8');
+const appPolicy = [...activity.match(/private val policy =([\s\S]*?)\n\n/)[1].matchAll(/"([^"]*)"/g)].map(m => m[1]).join('');
 const hosting = JSON.parse(await readFile('firebase.json', 'utf8')).hosting;
 const headers = Object.fromEntries(hosting.headers.find(h => h.source === '**').headers.map(h => [h.key, h.value]));
 headers['Content-Security-Policy'] = headers['Content-Security-Policy'].replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:9099 http://127.0.0.1:8080");
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 const server = createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
-    const file = resolve(root, '.artifacts/auth-browser/site', path === '/' ? 'index.html' : '.' + path);
+    const file = resolve(root, '.artifacts/auth-browser/site', path.endsWith('/') ? '.' + path + 'index.html' : '.' + path);
     if (!file.startsWith(resolve(root, '.artifacts/auth-browser/site') + '/')) throw new Error('bad path');
-    res.writeHead(200, { ...headers, 'Content-Type': types[extname(file)] || 'application/octet-stream' });
+    res.writeHead(200, { ...headers, ...(path.startsWith('/app/') && {'Content-Security-Policy': appPolicy}), 'Content-Type': types[extname(file)] || 'application/octet-stream' });
     res.end(await readFile(file));
   } catch { res.writeHead(404); res.end(); }
 });
@@ -38,7 +46,7 @@ const child = spawn(process.env.CHROME_BIN ?? resolve('.artifacts/history-layout
 let socket;
 let browserLog = '';
 child.stderr.on('data', bytes => { browserLog += bytes; });
-const errors = [];
+const errors = [], questions = [];
 let checks = 0;
 const check = (value, message) => { assert.ok(value, message); checks++; };
 try {
@@ -64,6 +72,8 @@ try {
       pending.delete(msg.id);
       if (msg.error) request.reject(new Error(request.method+': '+JSON.stringify(msg.error), {cause:request.stack}));
       else request.resolve(msg.result);
+    } else if (msg.method === 'Page.javascriptDialogOpening') {
+      questions.push(msg.params.message); void send('Page.handleJavaScriptDialog', {accept:true}, msg.sessionId);
     } else if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.text);
     else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') errors.push((msg.params.entry.url || '') + ' ' + msg.params.entry.text);
   };
@@ -134,8 +144,12 @@ try {
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   check(await evaluate('document.documentElement.scrollWidth <= innerWidth'),'account dialog fits mobile viewport');
   await call('Page.captureScreenshot',{format:'png'}).then(r=>writeFile(join(out,'account.png'),Buffer.from(r.data,'base64')));
-  // Firestore retries HTTP 409 when deletion races the account-provision transaction.
-  const unexpected=errors.filter(e=>!(e.includes('http://127.0.0.1:8080/') && (e.includes('403 (Forbidden)') || e.includes('409 (Conflict)'))));
+  await androidPageChecks({ send, url, out, check, questions, website: { evaluate, until } });
+  // Firestore retries HTTP 409 when deletion races the account-provision transaction; the phone was offline once,
+  // when Firestore looks for the network with a picture of Google's, which the page's policy keeps out; and one
+  // deletion was confirmed with another account.
+  const unexpected=errors.filter(e=>!(e.includes('http://127.0.0.1:8080/') && (e.includes('403 (Forbidden)') || e.includes('409 (Conflict)')))
+    && !e.includes('ERR_INTERNET_DISCONNECTED') && !e.includes('https://www.google.com/images/cleardot.gif') && !(e.includes('http://127.0.0.1:9099/') && e.includes('400 (Bad Request)')));
   check(unexpected.length===0,'no unexpected browser errors: '+unexpected.join('; '));
   console.log(`${checks} account browser checks passed`);
 } finally {

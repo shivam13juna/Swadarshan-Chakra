@@ -40,6 +40,8 @@ android {
     }
 
     buildTypes {
+        // Installs beside the released app, whose history it leaves alone.
+        debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
@@ -61,20 +63,22 @@ kotlin {
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.core:core-ktx:1.13.1")
+    // Signing in with a Google account of the phone's; the second serves Android 13 and older.
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
 }
 
 // The website as scripts/build-web.mjs builds it, bundled so practice works offline from the first launch.
-// Account sync stays off until Android sign-in is set up, so its configuration and code are left out.
+// account.js has sync-state.js built in; the pictures left out are for links and home screens.
 val bundleWebsite by tasks.registering(Sync::class) {
     val site = rootProject.file("../.web-build")
     doFirst {
         check(site.resolve("index.html").isFile) { "Build the website first: node scripts/build-web.mjs" }
     }
     from(site) {
-        exclude("404.html", "auth-config.json", "account.js", "sync-state.js",
-            "images/social.jpg", "images/google-sign-in.png", "images/apple-touch-icon.png")
+        exclude("404.html", "sync-state.js", "images/social.jpg", "images/apple-touch-icon.png")
     }
-    from("web")
     into(layout.buildDirectory.dir("generated/web/www"))
 }
 tasks.named("preBuild") { dependsOn(bundleWebsite) }

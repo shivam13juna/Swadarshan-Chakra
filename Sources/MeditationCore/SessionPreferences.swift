@@ -2,10 +2,11 @@ import Foundation
 
 public enum SessionPreferences {
     /// The practice last begun: freestyle, or timed as last entered. Freestyle until a timed practice is begun.
+    /// Its cycles are the number last entered or, once a practice has begun with them, freestyle too.
     public static func load(from defaults: UserDefaults) -> SessionConfiguration {
         let timed = loadTimed(from: defaults)
-        guard defaults.object(forKey: "freestyle") as? Bool ?? true else { return timed }
-        return try! SessionConfiguration(freestyleCycles: timed.cycles)
+        let saved = defaults.object(forKey: "freestyle") as? Bool ?? true ? timed.expressed(as: .freestyle) : timed
+        return defaults.bool(forKey: "freestyleCycles") ? saved.openEnded : saved
     }
 
     /// Freestyle became the default in 1.8.4. Settings saved before then return to it once, keeping their
@@ -18,7 +19,8 @@ public enum SessionPreferences {
 
     private static let freestyleDefaultKey = "freestyleIsDefault"
 
-    /// The time last entered, per step or in total. Freestyle keeps it for when a timer is chosen again.
+    /// The time last entered, per step or in total, and the number of cycles. Freestyle keeps each for when a
+    /// timer, or a number, is chosen again.
     public static func loadTimed(from defaults: UserDefaults) -> SessionConfiguration {
         let savedCycles = defaults.integer(forKey: "cycles")
         let cycles = SessionConfiguration.cycleRange.contains(savedCycles) ? savedCycles : 1
@@ -44,9 +46,10 @@ public enum SessionPreferences {
                                          secondsPerStep: duration % 60)
     }
 
-    /// Freestyle saves its cycles and leaves the time last entered as it is.
+    /// Freestyle saves its cycles and leaves the time last entered as it is. Freestyle cycles leave the number.
     public static func save(_ configuration: SessionConfiguration, to defaults: UserDefaults) {
-        defaults.set(configuration.cycles, forKey: "cycles")
+        if let cycles = configuration.cycles { defaults.set(cycles, forKey: "cycles") }
+        defaults.set(configuration.isOpenEnded, forKey: "freestyleCycles")
         defaults.set(!configuration.isTimed, forKey: "freestyle")
         guard configuration.isTimed else { return }
         defaults.set(configuration.timing.rawValue, forKey: "timingMode")

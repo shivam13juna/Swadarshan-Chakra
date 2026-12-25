@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">Swadarshan Chakra</string>
+    <!-- The Firebase project's web client, which Google's tokens are made out to. The app itself is known to
+         Google by its application ID and the release key's SHA-1 (android.md). Neither is a secret. -->
+    <string name="google_client_id" translatable="false">111229080630-u53kklkeebovst6ant2fllbpeetjc6fp.apps.googleusercontent.com</string>
 </resources>

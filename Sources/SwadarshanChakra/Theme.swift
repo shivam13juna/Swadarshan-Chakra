@@ -184,6 +184,8 @@ struct GoldButtonStyle: ButtonStyle {
 struct QuietButtonStyle: ButtonStyle {
     var tint = Palette.ivory
     var compact = false
+    /// Its own height, where the padding would make it too tall.
+    var height: CGFloat?
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
     @State private var hovered = false
@@ -191,7 +193,8 @@ struct QuietButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: compact ? 12 : 13, weight: .medium))
             .foregroundColor(tint)
-            .padding(.horizontal, compact ? 12 : 15).padding(.vertical, compact ? 9 : 12)
+            .padding(.horizontal, compact ? 12 : 15).padding(.vertical, height != nil ? 0 : compact ? 9 : 12)
+            .frame(height: height)
             .background(tint.opacity(configuration.isPressed ? 0.16 : (hovered && enabled ? 0.11 : 0.055)))
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8)

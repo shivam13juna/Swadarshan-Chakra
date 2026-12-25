@@ -6,7 +6,7 @@ import { SessionConfiguration, SessionEngine, PER_STEP, TOTAL } from "../../web/
 import {
   CivilDate, parsePracticeTime, practiceTimeAt, practiceTimeText, makeRecord, recordFromEngine, isWorthKeeping,
   PracticeHistory, HistoryReadError, PracticeInsights, HistoryText, importSummary, readErrorMessage,
-  manuallyAddedRecord, averageSecondsPerStep, recordJSON, overlap, recordFromJSON, cycleRows, MEASURES, SPANS,
+  manuallyAddedRecord, averageSecondsPerStep, recordJSON, overlap, recordFromJSON, cycleRows, isCompleted, MEASURES, SPANS,
   CHARTS, DAY_PARTS, Timeline,
 } from "../../web/history.js";
 
@@ -791,6 +791,37 @@ check("unfinished cycles never enter history or averages", () => {
     engine.requestConfirmation("end", 1650);
     equal(recordFromEngine("discarded", start, engine, "web"), null, "no completed cycles, no record");
     equal(isWorthKeeping(engine), false);
+  }
+});
+
+check("freestyle cycles", () => {
+  const start = parsePracticeTime("2026-11-18T06:00:00+05:30");
+  for (const config of [new SessionConfiguration(null, PER_STEP, 1), SessionConfiguration.freestyle(null)]) {
+    const engine = new SessionEngine();
+    engine.begin(config, 0);
+    equal(recordFromEngine("open", start, engine, "web"), null, "no completed cycles, no record");
+    let now = 0;
+    for (let cycle = 1; cycle <= 3; cycle++) {
+      for (let step = 0; step < 5; step++) {
+        engine.nextStage(now + 1);
+        engine.nextStage(now + 31);
+        now += 31;
+      }
+      // As it goes, and however it ends, what was completed is the whole practice: never "1 of" anything.
+      const kept = recordFromEngine("open", start, engine, "web");
+      equal([kept.cycles, kept.planned, kept.seconds], [cycle, cycle, cycle * 150], "as it goes");
+      equal([isCompleted(kept), kept.timing, kept.cycleSteps.length], [true, config.timing, cycle], "a complete practice");
+    }
+    const checkpoint = recordFromEngine("open", start, engine, "web");
+    engine.nextStage(now + 1);
+    engine.nextStage(now + 20);
+    equal(recordFromEngine("open", start, engine, "web"), checkpoint, "an unfinished cycle adds nothing");
+    engine.previousStage(now + 21);
+    engine.previousStage(now + 22);
+    engine.nextStage(now + 52);
+    engine.endBetweenCycles();
+    equal(engine.phase, "complete", "ended between cycles");
+    equal(recordFromEngine("open", start, engine, "web"), checkpoint, "the same record");
   }
 });
 

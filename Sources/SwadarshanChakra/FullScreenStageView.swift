@@ -16,29 +16,22 @@ struct FullScreenStageView: View {
             let size = geometry.size
             let compact = size.width < 1100 || size.height < 720
             let padding: CGFloat = compact ? 24 : 38
-            // A window held upright, as a phone is, shows the picture whole on a soft, dim copy of itself:
-            // filling it would crop away the figures at either side (app.css, max-aspect-ratio: 4/5).
+            // The text and buttons stand in one column in a narrow window.
+            let stacked = size.width < 760
+            let picture = artwork.image(for: engine.currentStage)
+            // A window held upright, as a phone is, is filled with the part of the picture that matters most
+            // (Stage.uprightFocus; app.css, max-aspect-ratio: 4/5).
             let upright = size.width <= size.height * 0.8
+            let drawn = CGSize(width: size.height * engine.currentStage.uprightZoom * picture.size.width / picture.size.height,
+                               height: size.height * engine.currentStage.uprightZoom)
             ZStack {
-                ZStack {
-                    if upright {
-                        Image(nsImage: artwork.image(for: engine.currentStage))
-                            .resizable().interpolation(.medium)
-                            .scaledToFill()
-                            .frame(width: size.width, height: size.height)
-                            .scaleEffect(1.25)
-                            .saturation(1.15)
-                            .blur(radius: 36)
-                            .overlay(Color.black.opacity(0.55))
-                            .clipped()
-                            .accessibilityHidden(true)
-                    }
-                    Image(nsImage: artwork.image(for: engine.currentStage))
-                        .resizable().interpolation(.high)
-                        .aspectRatio(contentMode: upright ? .fit : .fill)
-                        .frame(width: size.width, height: size.height, alignment: .center)
-                        .clipped()
-                }
+                Image(nsImage: picture)
+                    .resizable().interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: upright ? drawn.width : size.width, height: upright ? drawn.height : size.height)
+                    .offset(x: upright ? (drawn.width - size.width) * (0.5 - engine.currentStage.uprightFocus) : 0)
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
                     .id(engine.currentStage.id)
                     .transition(.opacity)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: engine.currentStage.id)
@@ -48,13 +41,17 @@ struct FullScreenStageView: View {
                     .accessibilityIdentifier("active-artwork")
 
                 // Local edge shading keeps controls legible on all five pictures without
-                // dimming the main subject or adding bars outside the picture.
+                // dimming the main subject or adding bars outside the picture. In an upright or narrow
+                // window the text stands over the subject rather than beside it, so its shade is deeper, and
+                // begins softly; behind a narrow window's column it is as tall as the column.
                 VStack(spacing: 0) {
                     LinearGradient(colors: [.black.opacity(0.28), .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: min(size.height * 0.22, 170))
                     Spacer(minLength: 0)
-                    LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: min(size.height * 0.40, 290))
+                    LinearGradient(stops: upright || stacked ? Self.deepShade
+                        : [.init(color: .clear, location: 0), .init(color: .black.opacity(0.72), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: stacked ? min(size.height, 520) : min(size.height * 0.40, upright ? 400 : 290))
                 }.allowsHitTesting(false).accessibilityHidden(true).opacity(model.practiceUIVisible ? 1 : 0)
 
                 // Below the controls, the two halves: a click on the right moves on, on the left goes back.
@@ -64,7 +61,7 @@ struct FullScreenStageView: View {
                 VStack(spacing: 0) {
                     topControls
                     Spacer(minLength: 16)
-                    if size.width < 760 {
+                    if stacked {
                         VStack(alignment: .leading, spacing: 20) {
                             stageInformation(compact: true).allowsHitTesting(false)
                             playbackControls
@@ -92,6 +89,10 @@ struct FullScreenStageView: View {
             .clipped()
         }
     }
+
+    private static let deepShade: [Gradient.Stop] = [(0, 0), (0.05, 0.08), (0.2, 0.18), (0.42, 0.3), (0.57, 0.42),
+                                                      (0.64, 0.62), (0.78, 1)]
+        .map { .init(color: .black.opacity($0), location: $1) }
 
     private var topControls: some View {
         HStack(alignment: .top) {
@@ -142,7 +143,7 @@ struct FullScreenStageView: View {
                         .accessibilityIdentifier("remaining-time")
                     Rectangle().fill(.white.opacity(0.35)).frame(width: 1, height: 14).accessibilityHidden(true)
                 }
-                Text("\(engine.completedCycles) / \(engine.configuration.cycles) cycles completed")
+                Text(engine.cyclesCompleted)
                     .font(.system(size: 12)).monospacedDigit()
             }
             .foregroundColor(.white.opacity(0.9)).padding(.top, 5)
@@ -198,7 +199,19 @@ extension View {
     }
 }
 
-/// The same control on steps and their cards, so a scheduled end stays visible and can be undone.
+/// A practice's cycles in words: out of their number where one was set, on their own in freestyle cycles.
+extension SessionEngine {
+    /// "Cycle 2 of 3", or "Cycle 2".
+    var cycleTitle: String { "Cycle \(currentCycle)" + (configuration.cycles.map { " of \($0)" } ?? "") }
+    /// "1 / 3 cycles completed", or "1 cycle completed".
+    var cyclesCompleted: String {
+        "\(configuration.cycles.map { "\(completedCycles) / \($0) cycles" } ?? HistoryText.count(completedCycles, "cycle")) completed"
+    }
+}
+
+/// The same control on steps and their cards, so a scheduled end stays visible and can be undone. On the
+/// cards that open another of the freestyle cycles, it ends the practice there instead: nothing of that
+/// cycle has been practiced, and it is the moment to decide on one more.
 struct CycleEndControl: View {
     @ObservedObject var model: SessionModel
     let engine: SessionEngine
@@ -209,12 +222,19 @@ struct CycleEndControl: View {
                 Text("Ending after cycle \(cycle)")
                     .font(.system(size: 12, weight: .medium)).foregroundColor(.white)
                     .allowsHitTesting(false)
-                Button("Cancel", action: model.cancelCycleEnd)
-                    .buttonStyle(ArtworkButtonStyle())
-                    .help("Continue all planned cycles")
-                    .accessibilityLabel("Cancel scheduled end")
-                    .accessibilityIdentifier("cancel-cycle-end")
+                if engine.canCancelCycleEnd {
+                    Button("Cancel", action: model.cancelCycleEnd)
+                        .buttonStyle(ArtworkButtonStyle())
+                        .help(engine.configuration.isOpenEnded ? "Go on after this cycle" : "Continue all planned cycles")
+                        .accessibilityLabel("Cancel scheduled end")
+                        .accessibilityIdentifier("cancel-cycle-end")
+                }
             }
+        } else if engine.isBetweenFreestyleCycles {
+            Button("End now", action: model.endBetweenCycles)
+                .buttonStyle(ArtworkButtonStyle())
+                .help("End here, with \(engine.cyclesCompleted)")
+                .accessibilityIdentifier("end-between-cycles")
         } else {
             Button("End after this cycle", action: model.endAfterCurrentCycle)
                 .buttonStyle(ArtworkButtonStyle())
@@ -241,15 +261,16 @@ struct CounterCapsule<Content: View>: View {
     }
 }
 
-/// "CYCLE 02 / 03", in the same place on the cycle card and on every step.
+/// "CYCLE 02 / 03", or "CYCLE 02" in freestyle cycles, in the same place on the cycle card and on every step.
 struct CycleCounter: View {
     let engine: SessionEngine
 
     var body: some View {
         CounterCapsule {
-            Text("CYCLE \(String(format: "%02d", engine.currentCycle)) / \(String(format: "%02d", engine.configuration.cycles))")
+            Text("CYCLE " + [engine.currentCycle, engine.configuration.cycles].compactMap { $0.map { String(format: "%02d", $0) } }
+                .joined(separator: " / "))
         }
-        .accessibilityLabel("Cycle \(engine.currentCycle) of \(engine.configuration.cycles)")
+        .accessibilityLabel(engine.cycleTitle)
         .accessibilityIdentifier("cycle-counter")
     }
 }

@@ -1,14 +1,14 @@
 # Android app
 
-Built 23 December 2026 for version 1.8.4 (build 16). The app runs the practice offline from the website's own files, bundled in the APK, with guest history kept on the phone. Google sign-in, Play Store distribution, and testing on a physical phone are still to come. The scope written on 13 December (artwork review, sign-in plan) is kept below where it still applies.
+Built 23 December 2026 for version 1.8.4 (build 16). The app runs the practice offline from the website's own files, bundled in the APK. Since 1.8.6 (24 December 2026) it can sign in with Google and share one history with the Mac and the website. Play Store distribution and testing on a physical phone are still to come.
 
 ## Approach
 
-`android/` is a small native shell: one activity (`MainActivity.kt`) with a WebView, serving the files `scripts/build-web.mjs` puts in `.web-build` from `https://appassets.androidplatform.net/`. That address never reaches the network, and it stays the same across updates, so the history kept in the WebView's storage stays readable. The practice engine, history, screens, and their checks are the website's, unchanged. Only `app.js` and `app.css` gained an Android section, active when the activity's bridge (`window.SwadarshanAndroid`) is present.
+`android/` is a small native shell: one activity (`MainActivity.kt`) with a WebView, serving the files `scripts/build-web.mjs` puts in `.web-build` from `https://appassets.androidplatform.net/`. That address never reaches the network, and it stays the same across updates, so the history kept in the WebView's storage stays readable. The practice engine, history, screens, account sync, and their checks are the website's. Only `app.js` and `app.css` gained an Android section, active when the activity's bridge (`window.SwadarshanAndroid`) is present.
 
-The 13 December scope proposed Capacitor. A plain WebView does the same job with no npm or plugin dependencies, and gives direct control of the volume keys, the screen, the system bars, and Back, which are the parts this app needs from Android. The build uses AGP 8.11.2, Kotlin 2.2.10, compileSdk/targetSdk 36, and minSdk 26 (Android 8). Its only libraries are AndroidX activity and core.
+The 13 December scope proposed Capacitor. A plain WebView does the same job with no npm or plugin dependencies, and gives direct control of the volume keys, the screen, the system bars, and Back, which are the parts this app needs from Android. The build uses AGP 8.11.2, Kotlin 2.2.10, compileSdk/targetSdk 36, and minSdk 26 (Android 8). Its libraries are AndroidX activity and core, and for signing in AndroidX Credentials 1.6.0 and Google's `googleid` 1.2.0 (1.2.1 needs a newer Kotlin compiler).
 
-The APK asks for no permissions, not even internet access. The bundled `auth-config.json` disables accounts, so `account.js` and Firebase are left out. External links open in the browser.
+The APK asks for internet access and the network's state, only to sign in and sync; Android grants both without a question. The activity serves the page with a content security policy that lets it reach nothing but Google's sign-in service and Firestore, and open no other page inside itself. External links open in the browser.
 
 ## Controls
 
@@ -41,30 +41,66 @@ A swipe has to travel at least 56 CSS pixels, mostly sideways. Vertical drags, s
 
 ## Pictures in portrait
 
-On a screen held upright (aspect ratio 4:5 or narrower), each step shows its whole picture centred on a blurred, dimmed copy of itself, with the counters above and the title, time, and buttons below. Filling a phone would crop the 16:9 pictures to about a quarter of their width, and step 5's two figures would both be lost. Sideways, the picture fills the screen as on a computer.
+Every step's picture fills the screen. On one held upright (aspect ratio 4:5 or narrower) that shows only part of its width, about a quarter on a tall phone, so each keeps the part that matters most:
 
-The same rule applies to the website on phones and to a tall Mac window (FullScreenStageView, `upright`), so the three match. The owner has not yet chosen per-step framing; the review below is still open if they want full-bleed portrait crops instead.
+| Step | In view on a phone held upright |
+| --- | --- |
+| 1 · बीज रूप | The point of light and the inner golden ring |
+| 2 · विश्व महाराजन | The light, the palace, and the central figures, drawn a tenth larger so that the golden frame is left out |
+| 3 · पूज्य स्वरूप | The light, the figure, and the globe; the outstretched hands are outside |
+| 4 · परम पवित्र ब्राह्मण | The light and the seated figure |
+| 5 · फरिश्ता स्वरूप | The figure beneath the light, on the left; the one on the right is outside |
+
+The numbers are `uprightFocus` and `uprightZoom`, in `Stage.swift` for the Mac's tall windows and in `engine.js` for the website and this app. The text then stands over the picture's subject, so its shade is deeper there and as tall as the column of text; a tap in the middle hides both. Sideways, nothing has changed.
+
+Until 1.8.6 the whole picture was shown on a blurred copy of itself. On 24 December 2026 the owner found that "horrible", with nothing above and below, and asked for the pictures to be cropped to fill the screen. [The portrait review](docs/android/crop-review.html) can still be used to try other crops. Pictures 3 to 5 were supplied 941 pixels tall, so on a tall phone they are drawn about two and a half times larger and look a little soft; larger originals would be sharper.
 
 ## History and backups
 
-History is the website's guest history in the WebView's localStorage. Completed cycles are saved as they happen. Android's automatic app backup is on, so a new phone restored from a Google backup can bring the history back. That restore has not been tested.
+Without an account, history is the website's guest history in the WebView's localStorage. Completed cycles are saved as they happen. Android's automatic app backup is on, so a new phone restored from a Google backup gets the guest history back. The account's sign-in and its copy of the history are kept out of that backup (`data_extraction_rules.xml`, `backup_rules.xml`): signing in on the new phone brings them back.
 
 - **Export backup…** opens Android's save dialog (Storage Access Framework) with the usual `Swadarshan Chakra backup YYYY-MM-DD.json` name. The app then says where the file went.
 - **Import backup…** opens the document picker. Importing works as on the Mac and web: nothing is duplicated.
-- The backup is how phone practice reaches the Mac until sign-in exists.
 
 ## Building and signing
 
 ```sh
-./scripts/build-android.sh          # signed release APK → dist/Swadarshan-Chakra-<version>.apk
+./scripts/build-android.sh          # signed release APK → dist/Swadarshan-Chakra-<version>.apk, and onto the open emulator
 ./scripts/build-android.sh debug    # debuggable build (WebView DevTools enabled) for testing
+./scripts/install-android.sh        # only installs the APK in dist/ on the open emulator
 ```
+
+**On a phone,** install the APK in `dist/`, or the one attached to the latest GitHub release. A debug build is another app to Google, which never signs it in.
+
+The owner asked on 23 December 2026 for every update to be installed on the running emulator. `install-android.sh` picks the one with a window and updates the app in place, so its history stays. Emulators started with `-no-window` belong to another project's tests and are left alone. Set `ANDROID_SERIAL` to use another device. Without an open emulator, and on GitHub, nothing is installed.
 
 The script builds the website first. It needs the Android SDK (`ANDROID_HOME`, default `~/Library/Android/sdk`) and a JDK 17+ (default: Android Studio's). The version name and code come from `packaging/Info.plist` (`CFBundleShortVersionString`, `CFBundleVersion`), so the Mac and Android apps always share a version.
 
-The release key is `config/android-release.jks`, a 4096-bit RSA key with the certificate `CN=Swadarshan Chakra`, valid 100 years. `config/android-signing.properties` names it and holds its password. Both are git-ignored. Every update must be signed with this key to install over the app and keep its history, so keep copies somewhere safe. Its SHA-1 fingerprint, needed later for Google sign-in, is `9B:51:0D:34:21:90:34:87:AC:61:62:5C:C3:2D:52:8F:A9:C8:95:3D`.
+The release key is `config/android-release.jks`, a 4096-bit RSA key with the certificate `CN=Swadarshan Chakra`, valid 100 years. `config/android-signing.properties` names it and holds its password. Both are git-ignored. Every update must be signed with this key to install over the app and keep its history, so keep copies somewhere safe. Its SHA-1 fingerprint, which Google sign-in knows the app by, is `9B:51:0D:34:21:90:34:87:AC:61:62:5C:C3:2D:52:8F:A9:C8:95:3D`.
 
 Every push to `main` that changes the app, the website, or `android/` also builds the APK in the [release workflow](.github/workflows/release.yml) on Linux. Its `android` job restores the key from two repository secrets (added 23 December 2026). `ANDROID_KEYSTORE_BASE64` holds the keystore in base64, and `ANDROID_SIGNING_PROPERTIES` holds the contents of `config/android-signing.properties`. The job runs the web checks, builds with `./scripts/build-android.sh`, and checks with `apksigner` that the certificate's SHA-1 is printed. It then attaches `Swadarshan-Chakra-<version>.apk` and its SHA-256 checksum to release `v<version>`, beside the Mac app. Without the secrets, the job skips the APK with a warning. If the key is ever replaced, update both secrets.
+
+## Google sign-in and sync
+
+Google refuses to open its sign-in page inside an app's WebView ([secure browsers](https://developers.google.com/identity/protocols/oauth2/policies#use-secure-browsers)), so the website's popup can't work here. Instead:
+
+1. **Sign in with Google** calls the bridge's `signIn()`, and Android's Credential Manager opens the phone's own account picker (`GetSignInWithGoogleOption`). A phone with no Google account is offered to add one.
+2. The activity gives the page Google's ID token through `window.androidSignedIn`, or says why there is none: `cancelled`, `refused` (Google didn't accept the app, or the phone is offline), `test-copy` (a debug build), `unavailable` (no Google Play services, or too old), or `failed`. Android reports a refusal as a cancellation too, with the same status, so `whyNoToken` goes by the message: `[16] Account reauth failed` for a refusal, `[16] Cancelled by user` for a closed picker. The app also logs it (`adb logcat -s SwadarshanChakra`).
+3. `account.js` exchanges the token for a Firebase session (`signInWithCredential`). From there everything is the website's: the per-account copy and upload queue in IndexedDB, the Firestore listeners, the choice of guest practices to add, duplicates, and the deletion marker. See [auth.md](auth.md).
+
+What differs from the website is in `account.js` behind `hooks.phone`:
+
+- One button to sign in, and no popup code, so nothing is asked of the network until someone signs in.
+- Deleting the account asks for it again with the picker. Another account can't confirm it.
+- Signing out also has the picker forget the account.
+- Guest practices are added without saving a backup first, since the guest history stays on the phone as it was.
+- Exports open Android's save dialog, and questions use Android's own dialog.
+
+**Registration.** The Android app `com.swadarshan.chakra` was added to the Firebase project `swadarshan-chakra` on 24 December 2026, with the owner's approval, as `1:111229080630:android:39abb0a92250621a83b497`, with the release key's SHA-1. Firebase created its Android OAuth client. Tokens are made out to the project's web client (`google_client_id` in `strings.xml`). None of these are secrets. Publishing on Google Play would add Play's own signing certificate: register its SHA-1 as well. No Firestore rule changed.
+
+**Testing it.** Real sign-in needs the release key, so only the release build has it. A debug build installs beside the release as `com.swadarshan.chakra.debug`, and may use the Firebase emulators on the Mac. To try it there: bundle `Tests/auth/android-account.js` over `.web-build/account.js`, write an `auth-config.json` for the project `demo-chakra`, assemble the debug build, and forward ports 9099 and 8080 with `adb reverse`.
+
+On 25 December 2026 the owner installed a debug build left in `android/app/build/outputs/apk/debug` by such a test, and it only said "Sign-in cancelled". Since then a debug build is called **Test Swadarshan Chakra** and says that it can't sign in, and a release build deletes any debug build from that folder.
 
 ## Verification
 
@@ -95,33 +131,12 @@ On the Android 16 (API 36) Pixel 7 emulator, WebView 159, with real `adb` touche
   - It stayed on through 25 untouched seconds of a step, and of a pause.
   - It went dark again after the practice.
 
-Not yet verified: a physical phone, other WebView versions, 3-button navigation, TalkBack, a foldable, process death mid-practice, and restoring Android's app backup.
+For Google sign-in (1.8.6), on a separate Android 15 emulator with WebView 124, by touch and volume key, with the Firebase emulators behind it:
 
-## Still to do: Google sign-in and sync
+- **Debug build: 15 checks.** Signed out, nothing is asked of the network. Google's own page opens on a phone without an account, and going back leaves everything as it was. Then, with a stand-in for the picker's answer: signing in, adding a guest practice, a practice marked `Android` reaching the cloud, one made without a connection waiting and syncing once it's back, staying signed in after the app is stopped, airplane mode, Android's question before removing the saved copy, and signing out.
+- **Debug build: 4 backup checks.** Android's backup holds the guest history and nothing of the account. After a reinstall and restore, the guest history is back and nobody is signed in.
+- **Debug build: 2 background checks.** A practice made elsewhere is there at once when the app comes back to the front, and within ten seconds if the connection was lost meanwhile.
+- **Leaving the picker without an account,** in both builds: the release says that the sign-in was cancelled, the debug build that it is a test copy. The rule that tells a refusal from a closed picker was also run on ten of the library's own exceptions.
+- **The real project** accepts requests from the app's address: its sign-in settings, a made-up token (refused as unreadable, as it should be), and Firestore's cross-origin check.
 
-Register an Android app under the existing `swadarshan-chakra` Firebase project with the application ID `com.swadarshan.chakra` and the release key's SHA-1 above, plus a debug key's and the Play signing certificate's if used. This changes the Firebase project, so it waits for the owner. Android Credential Manager is the current documented Google sign-in path. [Firebase Android Google sign-in](https://firebase.google.com/docs/auth/android/google-signin).
-
-Put sign-in behind a platform adapter. On Android:
-
-- Obtain the Google ID token through Credential Manager, using the existing web/server client ID as the token audience.
-- Pass the credential into the page's Firebase JavaScript Auth session, which stays the authority for the reused Firestore sync code.
-- Use the same adapter for reauthentication before deletion, and clear the credential state on sign-out.
-- Verify cancellation, offline failure, account switching, and restoration after restarting the app. [Firebase credential exchange](https://firebase.google.com/docs/auth/web/google-signin#advanced_handle_the_sign-in_flow_manually).
-
-Google authorization must not run inside the app's WebView. [Google OAuth browser policy](https://developers.google.com/identity/protocols/oauth2/policies#use-secure-browsers). Enabling sync also means bundling `account.js` again, adding the INTERNET permission, and checking the Firebase API key's restrictions against the app's origin.
-
-Continue using the existing per-account queue, explicit guest-history migration, duplicate handling, origin/revision checks, and deletion marker. The Android installation gets its own installation ID and an "Android" device label. Keep account changes deferred during practice.
-
-## Artwork review (open)
-
-[The interactive portrait review](docs/android/crop-review.html) compares **Fill phone** with **Keep entire image** at 9:16, 9:19.5, and 9:20. The app currently keeps the entire image in portrait.
-
-| Step | Original dimensions | Filling a portrait phone |
-| --- | --- | --- |
-| 1 · बीज रूप | 3840 × 2160 | Keeps the central point of light; loses most of the golden rings. |
-| 2 · विश्व महाराजन | 4622 × 3600 | A centred crop keeps the central figures, palace, and light. |
-| 3 · पूज्य स्वरूप | 1672 × 941 | Cuts the outstretched hands and some of the globe. |
-| 4 · परम पवित्र ब्राह्मण | 1672 × 941 | Keeps the face and upper light; clips the seated figure's sides. |
-| 5 · फरिश्ता स्वरूप | 1671 × 941 | Loses both figures' faces: only a hand and light remain. |
-
-For a roughly 16:9 original, a 9:20 full-height crop retains only about 25% of its width: steps 3–5 would supply about 423 pixels across. Full-screen portrait framing would need higher-resolution originals or separately prepared portrait artwork.
+Not yet verified: a physical phone, Android 8 to 14 for sign-in, 3-button navigation, TalkBack, a foldable, and process death mid-practice.

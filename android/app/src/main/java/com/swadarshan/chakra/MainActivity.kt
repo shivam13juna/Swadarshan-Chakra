@@ -1,6 +1,7 @@
 package com.swadarshan.chakra
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -9,10 +10,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -27,18 +30,35 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.ClearCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import org.json.JSONObject
 import java.io.IOException
 
 /**
  * The practice on Android: the website's own pages, bundled with the app and shown full screen.
  * The page asks for what a browser can't give it through [Bridge]: the screen kept on, the volume keys,
- * the system bars hidden during a practice, and backup files saved where the practitioner chooses. The
- * activity tells the page about the Back button, the volume keys, the screen's insets, and leaving the app.
+ * the system bars hidden during a practice, backup files saved where the practitioner chooses, and the
+ * phone's own Google accounts to sign in with. The activity tells the page about the Back button, the
+ * volume keys, the screen's insets, and leaving the app.
  * See android.md.
  */
 class MainActivity : ComponentActivity() {
@@ -56,6 +76,9 @@ class MainActivity : ComponentActivity() {
 
     /** A backup being exported: its text waits while the practitioner chooses where to save it. */
     private var pendingBackup: String? = null
+
+    /** The phone's own account picker, and what it remembers of the account chosen. */
+    private val credentials by lazy { CredentialManager.create(this) }
 
     private val backupOpener = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         fileChooser?.onReceiveValue(uri?.let { arrayOf(it) })
@@ -111,7 +134,7 @@ class MainActivity : ComponentActivity() {
             callPage("androidInsets", insets)
             WindowInsetsCompat.CONSUMED
         }
-        WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        WebView.setWebContentsDebuggingEnabled(debuggable)
         showPage()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -185,6 +208,8 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private val debuggable get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     private fun callPage(function: String, arguments: String) {
         if (!::web.isInitialized) return
         web.evaluateJavascript("window.$function && window.$function($arguments)", null)
@@ -205,6 +230,46 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Google's sign-in page doesn't open inside an app, so the phone's own account picker does. The page gets
+     * Google's token for the account chosen there, or why there is none, and signs in to Firebase with it.
+     */
+    private fun signIn() {
+        val google = GetSignInWithGoogleOption.Builder(getString(R.string.google_client_id)).build()
+        val request = GetCredentialRequest.Builder().addCredentialOption(google).build()
+        credentials.getCredentialAsync(this, request, null, ContextCompat.getMainExecutor(this),
+            object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                override fun onResult(result: GetCredentialResponse) {
+                    val credential = result.credential
+                    if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                        return answerSignIn("failed")
+                    }
+                    try {
+                        answerSignIn("signed-in", GoogleIdTokenCredential.createFrom(credential.data).idToken)
+                    } catch (error: GoogleIdTokenParsingException) {
+                        answerSignIn("failed")
+                    }
+                }
+
+                override fun onError(e: GetCredentialException) {
+                    Log.w("SwadarshanChakra", "Google sign-in: ${e.type}: ${e.message}")
+                    answerSignIn(whyNoToken(e, debuggable))
+                }
+            })
+    }
+
+    private fun answerSignIn(status: String, token: String? = null) =
+        callPage("androidSignedIn", JSONObject().put("status", status).put("token", token).toString())
+
+    /** Signed out: the picker forgets the account too, and offers every one of them the next time. */
+    private fun signOut() {
+        credentials.clearCredentialStateAsync(ClearCredentialStateRequest(), null, ContextCompat.getMainExecutor(this),
+            object : CredentialManagerCallback<Void?, ClearCredentialException> {
+                override fun onResult(result: Void?) = Unit
+                override fun onError(e: ClearCredentialException) = Unit
+            })
+    }
+
     private fun displayName(uri: Uri): String {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getString(0)
@@ -219,6 +284,13 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun insets(): String = this@MainActivity.insets
+
+        /** Asks which Google account to use, then answers to window.androidSignedIn. */
+        @JavascriptInterface
+        fun signIn() = runOnUiThread { this@MainActivity.signIn() }
+
+        @JavascriptInterface
+        fun signOut() = runOnUiThread { this@MainActivity.signOut() }
 
         /** Asks where to save a backup, then reports to window.androidBackupSaved. */
         @JavascriptInterface
@@ -245,7 +317,8 @@ class MainActivity : ComponentActivity() {
             return try {
                 val stream = assets.open("www$path")
                 val text = type.startsWith("text/") || type == "application/json" || type == "image/svg+xml"
-                WebResourceResponse(type, if (text) "utf-8" else null, 200, "OK", mapOf("Cache-Control" to "no-cache"), stream)
+                val headers = mapOf("Cache-Control" to "no-cache", "Content-Security-Policy" to policy)
+                WebResourceResponse(type, if (text) "utf-8" else null, 200, "OK", headers, stream)
             } catch (error: IOException) {
                 missing()
             }
@@ -275,11 +348,32 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
+        /**
+         * The page runs only its own code, opens no other page inside itself, and reaches nothing on the
+         * network but Google's sign-in and the practice history's database, as on the website (firebase.json).
+         * A debug build may use the Firebase emulators on the Mac it is tested from instead (android.md).
+         */
+        private val policy = "default-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
+            "https://securetoken.googleapis.com https://firestore.googleapis.com" +
+            (if (debuggable) " http://127.0.0.1:9099 http://127.0.0.1:8080" else "") +
+            "; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+
         private fun missing() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), "".byteInputStream())
     }
 
-    /** The page's file field opens the system's document picker, for importing a backup. */
+    /** The page's file field opens the system's document picker, for importing a backup; its questions are the phone's own. */
     private inner class PageChrome : WebChromeClient() {
+        /** "Delete account and cloud history" and the like ask first. */
+        override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
+            AlertDialog.Builder(this@MainActivity)
+                .setMessage(message)
+                .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
+                .setOnCancelListener { result.cancel() }
+                .show()
+            return true
+        }
+
         override fun onShowFileChooser(
             view: WebView,
             callback: ValueCallback<Array<Uri>>,
@@ -318,4 +412,18 @@ class MainActivity : ComponentActivity() {
             "txt" to "text/plain",
         )
     }
+}
+
+/** Why Google gave no token, in the page's terms (window.androidSignedIn). */
+internal fun whyNoToken(e: GetCredentialException, debuggable: Boolean) = when {
+    // Google knows the app by its ID and release key, so a debug build never gets a token.
+    debuggable -> "test-copy"
+    // A refusal arrives as a cancellation too, "[16] Account reauth failed": the phone is offline, or Google
+    // doesn't know the app.
+    e.message?.contains("reauth", ignoreCase = true) == true -> "refused"
+    e is GetCredentialCancellationException -> "cancelled"
+    // No Google Play services, or a version too old to ask for an account.
+    e is NoCredentialException || e is GetCredentialProviderConfigurationException ||
+        e is GetCredentialUnsupportedException -> "unavailable"
+    else -> "failed"
 }

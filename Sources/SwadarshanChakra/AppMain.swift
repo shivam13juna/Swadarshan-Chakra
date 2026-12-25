@@ -725,7 +725,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let freshSuite = suiteName + ".fresh"
         defer { UserDefaults.standard.removePersistentDomain(forName: freshSuite) }
         let fresh = SessionModel(defaults: UserDefaults(suiteName: freshSuite)!, automaticTicks: false, store: .memory())
-        try require(fresh.timingMode == .freestyle && fresh.configuration == (try? SessionConfiguration(freestyleCycles: 1)),
+        try require(fresh.timingMode == .freestyle && fresh.configuration == (try? SessionConfiguration(cycles: 1, timing: .freestyle)),
                     "Setup opens in freestyle by default")
         // The display stays on from Begin until the practice ends, paused or not, while one is with it.
         try require(!fresh.keepsDisplayAwake, "The display may sleep on setup")
@@ -987,6 +987,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ending.confirm()
             try require(ending.history == checkpoint && PracticeStore.file(at: endingFile).initial == checkpoint,
                         "\(mode): ending mid-cycle leaves only the completed-cycle checkpoint on disk")
+        }
+
+        // Freestyle cycles: one after another until the practitioner ends them, kept with those completed.
+        for mode in [TimingMode.perStep, .freestyle] {
+            let openFile = folder.appendingPathComponent("open-\(mode.rawValue).json")
+            let open = SessionModel(defaults: UserDefaults(suiteName: suiteName)!, automaticTicks: false, store: .file(at: openFile))
+            open.setFreestyleCycles(false)
+            open.cyclesText = "3"
+            open.setTimingMode(.total)
+            open.minutesText = "10"
+            open.secondsText = "00"
+            open.setFreestyleCycles(true)
+            open.setTimingMode(.total)
+            try require(open.timingMode == .perStep && open.minutesText == "0" && open.secondsText == "40"
+                        && open.configuration?.isOpenEnded == true && open.configuration?.secondsPerStage == 40,
+                        "\(mode): freestyle cycles take a total as the same pace per step, and offer no total")
+            open.setTimingMode(mode)
+            open.cyclesText = "0"
+            try require(open.cyclesValid && open.configuration?.isOpenEnded == true, "\(mode): the number waiting in its field doesn't matter")
+            open.cyclesText = "3"
+            open.begin()
+            for _ in 0..<20 { open.nextStage() }
+            try require(open.engine.phase == .running && open.engine.isIntroducingCycle && open.cycleTitle == "Cycle 3"
+                        && open.engine.cyclesCompleted == "2 cycles completed"
+                        && open.history.records.map { [$0.cycles, $0.planned] } == [[2, 2]],
+                        "\(mode): freestyle cycles go on, kept as they complete")
+            open.endBetweenCycles()
+            try require(open.engine.phase == .complete && open.engine.completedCycles == 2 && open.engine.stepSeconds.count == 2
+                        && open.history.records.map { [$0.cycles, $0.planned] } == [[2, 2]] && open.history.records[0].completed
+                        && open.finishedPracticeID == open.history.records[0].id && PracticeStore.file(at: openFile).initial == open.history,
+                        "\(mode): End now, on the card that opens another cycle, finishes with the two completed")
+            open.practiceAgain()
+            open.begin()
+            for _ in 0..<13 { open.nextStage() }
+            open.endAfterCurrentCycle()
+            open.cancelCycleEnd()
+            for _ in 0..<10 { open.nextStage() }
+            try require(open.engine.phase == .running && open.engine.completedCycles == 2, "\(mode): a cancelled end goes on to another cycle")
+            open.pause()
+            open.endAfterCurrentCycle()
+            for _ in 0..<10 { open.nextStage() }
+            try require(open.engine.phase == .complete && open.engine.completedCycles == 3
+                        && open.history.records.map(\.cycles).sorted() == [2, 3] && open.history.records.allSatisfy(\.completed),
+                        "\(mode): End after this cycle finishes it, and is no early end")
+            let reopened = SessionModel(defaults: UserDefaults(suiteName: suiteName)!, automaticTicks: false, store: .memory())
+            try require(reopened.freestyleCycles && reopened.timingMode == mode && reopened.cyclesText == "3" && reopened.secondsText == "40",
+                        "\(mode): setup opens with freestyle cycles again, and the number last entered")
+            reopened.setFreestyleCycles(false)
+            try require(reopened.configuration?.cycles == 3, "\(mode): choosing a number brings it back")
         }
         try Data("not json".utf8).write(to: file)
         let reopened = PracticeStore.file(at: file)
@@ -1463,7 +1512,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
                 try require(model.engine.phase == .complete, "Final Stage 5 completes the session")
                 try await awaitWindowed()
-                try require(model.engine.activeSeconds < model.engine.configuration.plannedSeconds,
+                try require(model.engine.activeSeconds < model.engine.configuration.plannedSeconds ?? 0,
                             "Completion reports shortened active practice time")
                 key(49, " ")
                 try await settle()

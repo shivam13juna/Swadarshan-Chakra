@@ -6,6 +6,9 @@ import MeditationCore
 /// sooner, ⌘Z or a click on the left half goes back into the last cycle, and Esc pauses.
 struct CycleIntroductionView: View {
     @ObservedObject var model: SessionModel
+    /// Drawn from this value rather than `model.engine`, like FullScreenStageView, so the card keeps its
+    /// cycle as it fades out, even when the practice ends on it.
+    let engine: SessionEngine
     let icon: NSImage
     let topInset: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -28,21 +31,21 @@ struct CycleIntroductionView: View {
                         // The chakra turns one fifth, one form, while the card is shown.
                         .rotationEffect(.degrees(turned ? 72 : 0))
                         .background { BrandHalo(size: chakraSize) }
-                    Text("Cycle \(model.engine.currentCycle)")
+                    Text("Cycle \(engine.currentCycle)")
                         .font(.system(size: compact ? 46 : 60, weight: .regular, design: .serif))
                         .foregroundColor(Palette.ivory)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(model.cycleTitle)
+                .accessibilityLabel(engine.cycleTitle)
                 .accessibilityIdentifier("cycle-introduction")
 
                 // As on the steps: a click on the right half begins the cycle, on the left goes back.
-                StepZones(model: model, engine: model.engine)
+                StepZones(model: model, engine: engine)
 
                 // Same corner placement as the step screens, so the cycle box stays put as the card fades.
                 VStack(spacing: 0) {
                     HStack(alignment: .top) {
-                        CycleCounter(engine: model.engine).fixedSize().allowsHitTesting(false)
+                        CycleCounter(engine: engine).fixedSize().allowsHitTesting(false)
                         Spacer()
                         Button(action: model.close) {
                             Image(systemName: "xmark").font(.system(size: 13, weight: .medium))
@@ -55,7 +58,7 @@ struct CycleIntroductionView: View {
                     Spacer()
                     HStack {
                         Spacer()
-                        CycleEndControl(model: model, engine: model.engine)
+                        CycleEndControl(model: model, engine: engine)
                     }
                 }
                 .padding(.horizontal, padding)

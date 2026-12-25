@@ -18,16 +18,18 @@ const server = createServer(async (req, res) => {
     if (path === '/auth-config.json') { res.writeHead(200, {...headers, 'Content-Type':'application/json'}); res.end('{"enabled":false}'); return; }
     const file = resolve(root, 'web', path === '/' ? 'index.html' : '.' + path);
     if (!file.startsWith(resolve(root, 'web') + '/')) throw new Error('bad path');
-    res.writeHead(200, { ...headers, 'Content-Type': types[extname(file)] || 'application/octet-stream' });
-    res.end(await readFile(file));
+    const body = await readFile(file);
+    res.writeHead(200, { ...headers, 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Content-Length': body.length });
+    res.end(body);
   } catch { res.writeHead(404); res.end(); }
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${server.address().port}/`;
 const profile = await mkdtemp(join(tmpdir(), 'chakra-check-'));
+// Scroll bars that take no width, as on a phone: a Mac's take some only while a mouse is connected to it.
 const child = spawn(process.env.CHROME_BIN ?? resolve('.artifacts/history-layout/browser/chrome-headless-shell-mac-arm64/chrome-headless-shell'), [
   '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-  '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
+  '--disable-background-networking', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
 let socket;
 let browserLog = '';
@@ -59,7 +61,7 @@ try {
       if (msg.error) request.reject(new Error(request.method+': '+JSON.stringify(msg.error), {cause:request.stack}));
       else request.resolve(msg.result);
     } else if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.text);
-    else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') errors.push(msg.params.entry.text);
+    else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') errors.push([msg.params.entry.text, msg.params.entry.url].filter(Boolean).join(' '));
   };
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
     const requestId = ++id;
@@ -211,6 +213,15 @@ try {
     check(!await hidden(p), 'pause controls return at '+width);
     await p.close();
   };
+  // Setup on the larger phones, where the picture in the middle has just enough room between the cards.
+  const orbit = async ([width, height]) => {
+    const p = await page(width, height);
+    const apart = await p.evaluate(`(() => { const box = n => n.getBoundingClientRect(), art = box(document.querySelector('#focus-art'));
+      const shown = getComputedStyle(document.querySelector('#orbit-focus')).visibility !== 'hidden' && art.width > 0 && !document.querySelector('#orbit').classList.contains('is-crowded');
+      return { shown, width: Math.round(art.width), clear: [...document.querySelectorAll('.stage-card')].every(card => { const r = box(card); return art.right <= r.left || art.left >= r.right || art.bottom <= r.top || art.top >= r.bottom; }) }; })()`);
+    check(apart.shown && apart.clear && apart.width > 100, `setup ${width}: the picture in the middle stays clear of the cards (${JSON.stringify(apart)})`);
+    await p.close();
+  };
   // The screen stays on from Begin until the practice ends, paused or not, while the page is in front.
   const wakeLock = async () => {
     const p = await page();
@@ -242,6 +253,48 @@ try {
     await waitFor(p, 'window.__wake.held === 1');
     await esc(p); await action(p, 'end'); await click(p, '#confirm-button');
     check(await phase(p) === 'ready' && await held() === 0, 'wake lock: let go when a practice is ended early');
+    await p.close();
+  };
+  // Freestyle cycles: one after another, until End after this cycle or, on the cards that open another, End now.
+  const freestyleCycles = async ([width, height]) => {
+    const p = await page(width, height), at = `freestyle cycles ${width}`;
+    const set = (id, value, type = 'change') => p.evaluate(`(() => { const input = document.getElementById('${id}'); input.value = '${value}'; input.dispatchEvent(new Event('${type}', {bubbles:true})); })()`);
+    const text = selector => p.evaluate(`document.querySelector('${selector}').innerText.replace(/\\s+/g, ' ').trim()`);
+    const shown = selector => p.evaluate(`[...document.querySelectorAll('.view.is-visible ${selector}')].some(n => n.getClientRects().length > 0)`);
+    const kept = async () => (await records(p)).map(r => `${r.cycles}/${r.planned}`).sort().join(' ');
+    check(await text('#cycles-hint') === '1–108 rounds' && await shown('#cycles-box'), at + ': a number of cycles at first');
+    await set('timing-mode', 'total'); await set('cycles-input', '3', 'input'); await set('minutes-input', '10', 'input'); await set('seconds-input', '00', 'input');
+    await set('cycles-mode', 'freestyle');
+    check(await p.evaluate("document.querySelector('#timing-mode').value + ' ' + document.querySelector('#minutes-input').value + ':' + document.querySelector('#seconds-input').value + ' ' + document.querySelector('#timing-mode [value=total]').disabled") === 'perStep 0:40 true',
+      at + ': a total becomes the same pace per step, and none can be chosen');
+    check(!await shown('#cycles-box') && await text('#cycles-hint') === 'As many as you like. End after any cycle.' && await text('.setup-panel .summary') === 'PER CYCLE 3 min 20 sec IN ALL Up to you', at + ': no number to enter, nor a planned time');
+    check(await p.evaluate("(() => { const panel = document.querySelector('#setup').getBoundingClientRect(); return [...document.querySelectorAll('#setup *')].every(n => n.getBoundingClientRect().right <= panel.right) && document.documentElement.scrollWidth <= innerWidth; })()"), at + ': setup keeps its width');
+    await set('cycles-input', '0', 'input');
+    check(!await p.evaluate("document.querySelector('#begin-button').disabled"), at + ': the number waiting in its field does not matter');
+    await p.screenshot('open-setup-'+width);
+    await p.begin('freestyle');
+    check(await text('#card-cycle-counter span') === 'CYCLE 01' && await shown('[data-action="end-after-cycle"]') && !await shown('[data-action="end-between-cycles"]'), at + ': the first card has no total, and nothing yet to end with');
+    await spaces(p, 10);
+    check(await text('#cycle-card-title') === 'Cycle 2' && await shown('[data-action="end-between-cycles"]') && !await shown('[data-action="end-after-cycle"]') && await kept() === '1/1', at + ': the next card offers to end now, with the cycle kept');
+    await p.screenshot('open-card-'+width);
+    await space(p);
+    check(await text('#stage-cycle-counter span') === 'CYCLE 02' && await text('#cycles-completed') === '1 cycle completed' && await shown('[data-action="end-after-cycle"]') && !await shown('[data-action="end-between-cycles"]'), at + ': on its steps, End after this cycle');
+    await action(p, 'end-after-cycle');
+    check(await text('#stage .cycle-end-label') === 'Ending after cycle 2', at + ': the end is announced');
+    await action(p, 'cancel-cycle-end'); await spaces(p, 10);
+    check(await phase(p) === 'running' && await text('#cycles-completed') === '2 cycles completed' && await kept() === '2/2', at + ': cancelled, the cycles go on');
+    await action(p, 'end-after-cycle'); await p.screenshot('open-ending-'+width); await spaces(p, 9);
+    check(await phase(p) === 'complete' && await text('#completed-cycles') === '3 cycles completed this session' && !await shown('#planned-summary') && await kept() === '3/3', at + ': the practice ends after its third cycle, none of it planned');
+    await action(p, 'practice-again');
+    check(await p.evaluate("document.querySelector('#cycles-mode').value") === 'freestyle', at + ': setup keeps the choice');
+    await p.begin('perStep'); await spaces(p, 10); await action(p, 'end-between-cycles');
+    check(await phase(p) === 'complete' && await text('#completed-cycles') === '1 cycle completed this session' && !await shown('#planned-summary') && await kept() === '1/1 3/3', at + ': End now, on the card, finishes with what is complete');
+    check(await p.evaluate("[...document.querySelectorAll('#session-rows tr')].filter(row => row.innerText.trim()).length") === 1, at + ': no row for the cycle not begun');
+    // The page as it was answers until the new one replaces it, so it is marked first.
+    await p.evaluate('window.__before = true'); await p.call('Page.reload');
+    await waitFor(p, "!window.__before && document.querySelector('#setup-note')?.textContent.length > 0 && document.querySelector('#cycles-mode').value === 'freestyle'");
+    await set('cycles-mode', 'number');
+    check(await shown('#cycles-box') && await p.evaluate("document.querySelector('#cycles-input').value + ' ' + document.querySelector('#timing-mode [value=total]').disabled") === '3 false', at + ': remembered on the next visit, with the number last entered');
     await p.close();
   };
   // History: a practice step by step, cycle by cycle; one kept before that, all its cycles together; the trend,
@@ -335,7 +388,7 @@ try {
     await click(p, '#trend-measure [data-value="cycles"]'); await show('lifetime');
     const lifetime = await trend();
     check(lifetime.eyebrow === 'Lifetime · cycles completed' && lifetime.title === '59 cycles' && lifetime.detail === 'Since 1 November 2025: 19 practices on 18 days.' && lifetime.names === ''
-      && lifetime.numbers === '35 cycles|3.1 cycles|19|18 of 383' && lifetime.lines === 1 && lifetime.rules === '20 cycles|40 cycles' && lifetime.ends && lifetime.apart && lifetime.dates.endsWith(width > 500 ? 'Aug|Sep|Oct|Nov' : 'Sep|Nov'),
+      && lifetime.numbers === '35 cycles|3.1 cycles|19|18 of 383' && lifetime.lines === 1 && lifetime.rules === '20 cycles|40 cycles' && lifetime.ends && lifetime.apart && lifetime.dates.endsWith('Aug|Sep|Oct|Nov'),
       `views ${width}: a lifetime's cycles, one line (${JSON.stringify(lifetime)})`);
     await click(p, '#trend-measure [data-value="time"]'); await show('12-weeks');
     const back = await trend();
@@ -380,9 +433,46 @@ try {
     await p.close();
   };
 
+  // Every step's picture fills the screen, held upright too, where each keeps its own part in view and the text
+  // over it stands within its shade.
+  const pictures = async ([width, height]) => {
+    const p = await page(width, height); await p.begin('freestyle');
+    const upright = width <= height * 0.8, seen = [];
+    for (let step = 1; step <= 5; step++) {
+      for (let i = 0; i < 20 && !await p.evaluate("document.querySelector('#stage').classList.contains('is-visible')"); i++) await space(p);
+      seen.push(await p.evaluate(`(() => { const layer = document.querySelector('.stage-layer.is-current'), images = [...layer.querySelectorAll('img')];
+        const shade = document.querySelector('.stage-shade-bottom').getBoundingClientRect(), title = document.querySelector('#stage-title').getBoundingClientRect();
+        return { step: [...document.querySelectorAll('.stage-layer')].indexOf(layer) + 1, images: images.length, shaded: shade.top + 40 < title.top && shade.bottom >= innerHeight - 1,
+          filled: images.every(image => { const box = image.getBoundingClientRect(); return getComputedStyle(image).objectFit === 'cover' && box.left <= 0 && box.top <= 0 && box.right >= innerWidth && box.bottom >= innerHeight; }),
+          zoom: Math.round(images[0].getBoundingClientRect().height / innerHeight * 100) / 100, focus: getComputedStyle(images[0]).objectPosition }; })()`));
+      await space(p);
+    }
+    check(seen.every((s, i) => s.step === i + 1 && s.images === 2 && s.filled) && (width > 759 && !upright || seen.every(s => s.shaded)), `pictures ${width}: each fills the screen (${JSON.stringify(seen)})`);
+    check(seen.map(s => s.zoom).join() === (upright ? '1,1.1,1,1,1' : '1,1,1,1,1') && seen.map(s => s.focus).join() === (upright ? '50% 50%,50% 50%,50% 50%,50% 50%,22% 50%' : Array(5).fill('50% 50%').join()),
+      `pictures ${width}: the part in view (${JSON.stringify(seen)})`);
+    await p.close();
+  };
+
+  // The header's chakra is all that moves on setup: in small turns, so the screen rests between them, and not at
+  // all behind a panel, whose blur would otherwise be drawn again at every turn.
+  const quietHeader = async () => {
+    const p = await page(390, 844); await p.call('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    const turning = () => p.evaluate(`(() => { const running = document.getAnimations().filter(a => a.playState === 'running');
+      return { running: running.map(a => a.effect.target.closest('.brand-mark') ? 'chakra' : a.effect.target.className).join(), easing: getComputedStyle(document.querySelector('.brand-mark img')).animationTimingFunction }; })()`);
+    // The pictures load and fade in first.
+    await waitFor(p, "[...document.querySelectorAll('.stage-large')].every(picture => picture.classList.contains('is-loaded') && picture.getAnimations().every(fade => fade.playState !== 'running'))");
+    const before = await turning();
+    await p.evaluate("document.querySelector('[data-action=\"add-practice\"]').click()"); await waitFor(p, "document.querySelector('dialog[open]') !== null"); await delay(400);
+    const behind = await turning();
+    await p.evaluate("document.querySelector('dialog[open]').close()"); await delay(100);
+    const after = await turning();
+    check(before.running === 'chakra' && before.easing === 'steps(900)' && behind.running === '' && after.running === 'chakra', `header: the chakra turns in small steps and rests behind a panel (${JSON.stringify([before, behind, after])})`);
+    await p.close();
+  };
+
   // Each opens its own page in its own browser context, so they run side by side.
-  await Promise.all([...['perStep', 'total', 'freestyle'].map(modes), ...[[1024, 640], [390, 844], [844, 390]].map(hints), wakeLock(),
-    ...[[1440, 900], [390, 844]].flatMap(size => [pastPractices(size), views(size)])]);
+  await Promise.all([...['perStep', 'total', 'freestyle'].map(modes), ...[[1024, 640], [390, 844], [844, 390]].map(hints), ...[[412, 915], [430, 932]].map(orbit), ...[[412, 915], [768, 1024], [1440, 900]].map(pictures), wakeLock(), quietHeader(),
+    ...[[1440, 900], [390, 844]].flatMap(size => [pastPractices(size), views(size), freestyleCycles(size)])]);
   check(errors.length===0, 'no browser or CSP errors: '+errors.join('; '));
   console.log(`${checks} practice UI browser checks passed`);
 } finally {

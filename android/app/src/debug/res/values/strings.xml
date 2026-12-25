@@ -1,0 +1,4 @@
+<resources>
+    <!-- A debug build installs beside the app, and must not pass for it on someone's phone. -->
+    <string name="app_name">Test Swadarshan Chakra</string>
+</resources>

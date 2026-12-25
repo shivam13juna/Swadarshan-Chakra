@@ -161,7 +161,8 @@ export function manuallyAddedRecord(id, start, seconds, cycles) {
 
 export const averageSecondsPerStep = record => record.manual && record.cycles > 0 ? record.seconds / (record.cycles * STAGES.length) : null;
 
-/// Only complete cycles belong in history, including checkpoints saved during a practice.
+/// Only complete cycles belong in history, including checkpoints saved during a practice. Freestyle cycles had
+/// no number planned: the cycles completed are the practice, which never counts as ended early.
 export function recordFromEngine(id, start, engine, device) {
   if (!isWorthKeeping(engine)) return null;
   const cycles = engine.stepSeconds.slice(0, engine.completedCycles);
@@ -169,7 +170,7 @@ export function recordFromEngine(id, start, engine, device) {
   const seconds = Math.round(cycles.reduce((sum, cycle) => sum + cycle.reduce((total, time) => total + time, 0), 0));
   return makeRecord({
     id, start: practiceTimeText(start), seconds, cycles: engine.completedCycles,
-    planned: engine.configuration.cycles, timing: engine.configuration.timing, steps,
+    planned: engine.configuration.cycles ?? engine.completedCycles, timing: engine.configuration.timing, steps,
     cycleSteps: cycles.map((cycle) => cycle.map((time) => Math.round(time))), device,
   });
 }

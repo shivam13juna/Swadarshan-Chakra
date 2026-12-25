@@ -90,7 +90,8 @@ struct TimeSummaryPanel: View {
     }
 
     /// Complete: the cycles done, the time practiced against the time planned, and the way on.
-    /// Timed practice includes pauses with a step; freestyle excludes pauses and has no planned time.
+    /// Timed practice includes pauses with a step; freestyle excludes pauses. With no timer, or freestyle
+    /// cycles, no time was planned.
     private func completion(_ engine: SessionEngine) -> some View {
         VStack(alignment: .leading, spacing: compact ? 14 : 18) {
             HStack(alignment: .center, spacing: compact ? 12 : 14) {
@@ -107,9 +108,9 @@ struct TimeSummaryPanel: View {
             }
             HStack(spacing: 22) {
                 completionTime("PRACTICED", TimeText.elapsed(engine.activeSeconds))
-                if engine.configuration.isTimed {
+                if let planned = engine.configuration.plannedSeconds {
                     Rectangle().fill(Palette.gold.opacity(0.25)).frame(width: 1, height: 32)
-                    completionTime("PLANNED", TimeText.elapsed(engine.configuration.plannedSeconds))
+                    completionTime("PLANNED", TimeText.elapsed(planned))
                 }
             }
             HStack(spacing: 10) {

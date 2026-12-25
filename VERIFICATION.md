@@ -1,5 +1,38 @@
 # Implementation verification
 
+Google sign-in on Android, pictures that fill a phone's screen, freestyle cycles, and every Android build on the open emulator (24 and 25 December 2026, 1.8.6/build 18).
+
+- **Google sign-in on Android:** the app now shares one history with the Mac and the website. **Sign in to sync** opens the phone's own account picker, since Google's page doesn't open inside an app. The rest is the website's account code. The owner approved registering the app in Firebase on 24 December. No Firestore rule changed. Practices made in the app are now marked `Android`; earlier ones say `web`. See [android.md](android.md#google-sign-in-and-sync).
+- **"Sign-in cancelled" after choosing an account:** the owner had installed a debug build left over from testing, which Google doesn't know and refuses. Android reports that refusal as a cancellation, and the app repeated it. It now tells the two apart: a refusal says that Google did not accept the sign-in, and a debug build, now named **Test Swadarshan Chakra**, says that it is a test copy. Building the release removes any debug build left beside it.
+- **Pictures:** on a phone held upright each step's picture is cropped to fill the screen, instead of standing whole on a blurred copy of itself. The same on the website and in the Mac's tall windows. The shade behind the text there is deeper and reaches as high as the text does.
+- **Sideways on Android,** the hint line took so much room that the step's name was cut off. It no longer does.
+- **The header's chakra** turns in fifteen small steps a second instead of sixty, and holds still behind a panel. On an emulator the app drew 304 frames in five idle seconds on setup and 303 with the sign-in panel open; now 102 and none. The owner's emulator, which draws with the processor, had been overwhelmed by the panel's blur over the turning chakra.
+
+A practice no longer needs a number of cycles before it begins. In setup, Cycles is now a drop-down like the time's: **Number of cycles**, as before, or **Freestyle cycles**, which go on until the practitioner ends them. The same on the Mac, the website, and Android.
+
+- **Setup:** freestyle cycles hide the number, say "As many as you like. End after any cycle.", and show "Up to you" in place of the planned time. They go with a time per step or with no timer. A total needs a number of cycles to share it among, so it becomes the same time per step, and Total time is dimmed. The choice is remembered once a practice begins with it, along with the number and time last entered.
+- **During practice** there is no total to show: "Cycle 03", and "2 cycles completed". **End after this cycle** ends the practice, and Cancel goes on.
+- **Between cycles:** on the two cards that open another cycle, the button is **End now** instead. None of that cycle has been practiced, so it finishes at once with every completed cycle and shows the summary.
+- **The most one practice holds** is still 108 cycles, the limit of a saved practice. Freestyle cycles end after the 108th, which says so as it begins.
+- **History:** a practice is saved with `planned` equal to its `cycles`, so it never counts as ended early. The backup format and the Firestore rules are unchanged, and older versions read it.
+- **Android:** `./scripts/build-android.sh` now installs each release build on the emulator that has a window, over the app already there (`scripts/install-android.sh`). Windowless emulators are left alone.
+- **Setup on larger phones:** on phones 393 to 435 wide, a Pixel 7 among them, the picture in the middle overlapped the two cards beside it. It is now a little narrower there and stays clear of both. Other sizes are unchanged.
+
+Checks:
+
+- **`./scripts/check.sh`:** 88 Swift checks (1,729 assertions), 43 web engine checks, 27 web history checks, and 6 sync/storage tests. Six Swift and six web checks are new and mirror each other: no number to plan, going on and ending, ending between cycles, the 108th cycle, remembered settings, and the saved record.
+- **Browser:** 182 practice UI checks, 46 of them new, at 1440×900 and 390×844, for setup's picture at 412×915 and 430×932, and for the steps' pictures at 412×915, 768×1024, and 1440×900. One older check counted the lifetime chart's dates, which depends on whether the Mac's scroll bars take up width, so on whether a mouse is connected. The test browser now hides them. The check of the header's chakra could count the pictures still fading in on a busy Mac; it now waits for them.
+- **Packaged Mac app:** 93 history checks, 16 of them new; 15 sign-in checks; the live timer verification.
+- **The Mac's drop-downs and buttons,** with synthetic clicks in a debug build: choosing freestyle cycles and a number again, Total time dimmed, End after this cycle, Cancel, and End now.
+- **Firebase emulators:** 7 rule checks, 33 account browser checks, 18 of them new for the Android page beside the website, and the packaged app's sync.
+- **Android, freestyle cycles:** the signed release build on the Pixel 7 emulator (Android 16), by touch and volume key: 10 checks, from the drop-down to End now on a card. Installing the second build over the first kept the app's settings.
+- **Android, sign-in:** on a separate Android 15 emulator, 15 checks of a debug build with the Firebase emulators behind it, 4 of Android's backup and restore, and 2 of coming back from the background (listed in android.md). With the signed release on the owner's Pixel 7 emulator, Google's picker named the app and offered the account there; it was closed without choosing one. Leaving the picker without an account was tried in both builds on the Android 15 emulator, and the rule for a refusal on the library's own exceptions.
+- **Text over the pictures:** its contrast was measured on all five steps at 412×915, 390×844, 360×640, 320×568, and 768×1024. Every title is above 3 and every smaller text above 4.5, but for one at 4.4 on a 360×640 screen.
+- **Native previews:** all 78 rendered before the pictures changed, nine of them new. Of 53 captures also rendered by 1.8.5, 47 are identical; the others are the turning chakra caught at another moment and the two setup screens meant to change. At 1024 × 640 setup still fits above its footer. Nineteen were rendered again after it, two of them new, for the steps, tall windows, and sign-in panel.
+- **Website:** compared with the Mac at 1440 and 1024 wide, and looked at on phones 390, 360, and 320 wide, with a wider font, and in Safari's engine at an iPad's sizes, upright and on its side.
+
+Not verified: choosing a real Google account in the Android app, which is the owner's to do; a physical phone or iPad; VoiceOver and TalkBack on the new drop-down; and a real practice of 108 cycles (checked in the engine only). The practice history files were not touched.
+
 One trend chart with a trend line, running totals, a year at a glance, and a menu bar that keeps up (23 December 2026, 1.8.5/build 17). The three trend charts are now one: a drop-down picks the last 7 days (where it opens), 30 days, 7 or 12 weeks, or 7 or 12 months, and a switch picks Time, Cycles, or Time per cycle. Every bar has its date under it, and, but for thirty days, what it comes to. A trend line crosses the bars, and the headline and sentence read from it.
 
 - **The trend line** is a running average of each day's practice in which a day counts half as much as one four days later (three weeks for the weekly charts, three months for the monthly ones), scaled to the bar's length.

@@ -15,7 +15,7 @@ struct MeditationView: View {
                     // Leaves at once; the cycle card then fades in over the dark window.
                     overview.transition(.identity)
                 } else if model.engine.isIntroducingCycle {
-                    CycleIntroductionView(model: model, icon: artwork.brandIcon, topInset: topInset)
+                    CycleIntroductionView(model: model, engine: model.engine, icon: artwork.brandIcon, topInset: topInset)
                         .transition(.opacity)
                 } else if model.engine.isIntroducingStage {
                     DialCardView(model: model, engine: model.engine, artwork: artwork, topInset: topInset)
