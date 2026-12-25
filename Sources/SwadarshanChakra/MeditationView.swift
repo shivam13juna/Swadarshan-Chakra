@@ -128,7 +128,7 @@ struct MeditationView: View {
             if model.engine.phase == .ready {
                 Shortcut(key: "Space", action: "Next step during practice")
             } else {
-                Shortcut(key: "Return", action: "Practice again")
+                Shortcut(key: "Return", action: "Back to home screen")
             }
             Spacer()
             journeyCue

@@ -26,7 +26,8 @@
 <body>
   <div class="background" aria-hidden="true"></div>
 
-  <main id="app" data-phase="ready">
+  <!-- app.js shows the page once it has laid it out. -->
+  <main id="app" class="is-starting" data-phase="ready">
     <!-- Practice and history share one scroll, with a distinct boundary below the opening section. -->
     <section id="overview" class="view overview is-visible" aria-labelledby="brand-name">
       <header class="overview-header">
@@ -53,21 +54,13 @@
       <div id="overview-scroll" class="overview-scroll">
         <div class="practice-section">
         <div class="overview-body">
-          <div id="orbit" class="orbit is-preview" role="group" aria-label="Five spiritual forms, in clockwise order">
+          <div id="orbit" class="orbit" role="group" aria-label="Five spiritual forms, in clockwise order">
             <svg class="orbit-rings" aria-hidden="true">
               <ellipse id="ring" class="ring"/>
               <ellipse id="ring-dashed" class="ring-dashed"/>
               <g id="chevrons"></g>
             </svg>
-            <img id="orbit-chakra" class="orbit-chakra" src="images/icon.png" width="256" height="256" alt="">
-            <div id="orbit-focus" class="orbit-focus">
-              <div id="active-focus" class="active-focus">
-                <p id="focus-eyebrow" class="eyebrow">Form 01 / 05</p>
-                <img id="focus-art" class="focus-art" src="art/form-1-small.jpg" alt="">
-                <p id="focus-title" class="focus-title" lang="hi"></p>
-                <p id="focus-context" class="focus-context" lang="hi"></p>
-              </div>
-            </div>
+            <span id="orbit-chakra" class="orbit-chakra" aria-hidden="true"><img src="images/chakra-640.webp" width="640" height="640" alt=""></span>
           </div>
 
           <form id="setup" class="setup-panel" novalidate>
@@ -144,6 +137,11 @@
             </div>
 
             <div class="setup-actions">
+              <!-- In the Android app only (MainActivity.setOrientation). -->
+              <label class="checkbox android-only" title="The screen turns sideways when you begin, and back upright when the practice ends. Untick to practice whichever way the phone is held.">
+                <input id="starts-in-landscape" type="checkbox">
+                <span>Start sessions in landscape</span>
+              </label>
               <button id="begin-button" type="submit" class="gold-button begin-button">
                 <svg class="icon icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.6v10.8L13.2 8z"/></svg>
                 <span>Begin meditation</span>
@@ -170,7 +168,7 @@
                 <div id="planned-summary"><p class="label">Planned</p><p id="planned-time" class="value"></p></div>
               </div>
               <div class="completion-buttons">
-                <button type="button" class="gold-button" data-action="practice-again">Practice again</button>
+                <button type="button" class="gold-button" data-action="home">Back to home screen</button>
                 <button type="button" class="quiet-button" data-action="journey">View history</button>
               </div>
             </div>
@@ -267,6 +265,7 @@
           <div class="journey-top">
             <div class="journey-intro">
               <h2 id="journey-title" class="setup-title" tabindex="-1">Your practice history</h2>
+              <p id="journey-subtitle" class="setup-subtitle"></p>
             </div>
             <div class="backup">
               <details id="backup-menu" class="backup-menu">
@@ -283,7 +282,6 @@
               <input id="import-file" type="file" accept=".json,application/json" hidden>
             </div>
           </div>
-          <p id="journey-subtitle" class="setup-subtitle"></p>
           <p id="backup-message" class="backup-message" role="status" hidden></p>
 
           <div id="journey-empty" class="journey-card journey-empty" hidden>
@@ -504,7 +502,7 @@
                 <span class="shortcut light"><kbd class="escape-key">Esc</kbd><span>Pause</span></span>
                 <span class="shortcut light"><kbd id="next-key">Space</kbd><span>Next step</span></span>
                 <span class="touch-hint">Tap the right half for the next step, the left half to go back</span>
-                <span class="android-hint">Swipe left for the next step, right to go back · Tap the middle to hide the text</span>
+                <span class="android-hint">Tap the right side for the next step, the left to go back, the middle to hide this text</span>
               </p>
             </div>
             <div id="paused-controls" class="controls-group" hidden>

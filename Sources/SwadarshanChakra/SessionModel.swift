@@ -282,7 +282,8 @@ final class SessionModel: NSObject, ObservableObject {
         if action == .quit { quitApplication() }
     }
 
-    func practiceAgain() {
+    /// From a finished practice back to setup, the home screen, ready for another.
+    func backToHome() {
         savePractice(ending: true)
         engine.reset()
         updateTimer()

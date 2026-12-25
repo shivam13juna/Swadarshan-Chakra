@@ -14,6 +14,7 @@ const activity = `
   window.SwadarshanAndroid = {
     insets: () => '{"top":40,"right":0,"bottom":24,"left":0}',
     setPracticing: () => {},
+    setOrientation: () => {},
     saveBackup: (name, text) => { __app.saved.push({ name, practices: JSON.parse(text).practices.length }); },
     signIn: () => { __app.signIns += 1; setTimeout(() => window.androidSignedIn(__app.account
       ? { status: 'signed-in', token: token(__app.account) } : { status: __app.answer }), 60); },
@@ -103,7 +104,7 @@ export async function androidPageChecks({ send, url, out, check, questions, webs
   check(await evaluate(`${guests} === 1`), 'phone: a practice there reaches the other device, marked Android, and no guest history');
 
   await offline(true);
-  await evaluate("document.querySelector('[data-action=\"practice-again\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"home\"]').click()");
   await practice();
   await until(`${account}.then(a => a.kept === 4 && a.waiting === 1)`, 'the practice is kept offline');
   await delay(400);

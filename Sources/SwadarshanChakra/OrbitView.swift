@@ -1,25 +1,22 @@
 import SwiftUI
 import MeditationCore
 
+/// The five forms in their circle, and in the middle the cycle card's chakra, turning the same way, once every
+/// fifteen seconds for as long as setup is on view.
 struct OrbitView: View {
     @ObservedObject var model: SessionModel
     let artwork: ArtworkLibrary
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let height = geometry.size.height
-            let cardWidth = min(202, max(102, min(width * 0.225, height * 0.275)))
+            let cardWidth = min(202, max(96, min(width * 0.225, height * 0.275)))
             let cardHeight = cardWidth * 0.565 + 61
             let radiusX = max(60, (width - cardWidth - 22) / (2 * sin(.pi * 2 / 5)))
             let radiusY = max(60, (height - cardHeight - 16) / (1 + cos(.pi / 5)))
             let centerY = (height + radiusY * (1 - cos(.pi / 5))) / 2
-            // The lower cards sit to either side of the center. Use that open central space
-            // for a larger focus image, especially for the differently shaped second picture.
-            let extraFocusHeight: CGFloat = model.engine.phase == .ready ? 20 : 80
-            let focusHeight = max(126, radiusY * (1 + cos(.pi / 5)) - cardHeight - 30) + extraFocusHeight
-            let focusWidth = min(width * 0.44, 420)
+            let chakra = Self.chakra(radiusX: radiusX, radiusY: radiusY, card: CGSize(width: cardWidth, height: cardHeight))
 
             ZStack {
                 Ellipse().stroke(Palette.gold.opacity(0.18), lineWidth: 0.7)
@@ -38,26 +35,37 @@ struct OrbitView: View {
                         .accessibilityHidden(true)
                 }
 
+                // Before the cards, so that its aura stays behind them.
+                SpinningBrandMark(image: artwork.brandIcon, size: chakra.size, active: model.windowVisible,
+                                  secondsPerTurn: 15, mirrored: true)
+                    .position(x: width / 2, y: centerY + chakra.y)
+
                 ForEach(Stage.all) { stage in
                     let angle = Double(stage.id - 1) * 2 * .pi / 5 - .pi / 2
                     StageCard(stage: stage, image: artwork.image(for: stage), width: cardWidth,
-                              active: model.engine.currentStage.id == stage.id,
-                              preview: model.engine.phase == .ready)
+                              active: model.engine.currentStage.id == stage.id)
                         .frame(width: cardWidth, height: cardHeight)
                         .position(x: width / 2 + cos(angle) * radiusX, y: centerY + sin(angle) * radiusY)
                 }
-
-                ActiveFocus(stage: model.engine.currentStage, artwork: artwork,
-                            availableHeight: focusHeight, paused: model.engine.phase == .paused || model.engine.phase == .confirming)
-                    .id(model.engine.currentStage.id)
-                    .transition(.opacity)
-                    .frame(width: focusWidth, height: focusHeight)
-                    .position(x: width / 2, y: height / 2 + extraFocusHeight / 2)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.engine.currentStage.id)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Five spiritual forms, in clockwise order")
+    }
+
+    /// The chakra's size, and how far below the circle's centre it sits (above it, when negative): as far from the
+    /// first card as from the two at the foot of the circle, with a fifth of the room to the nearest card left
+    /// around it. The same sums as the web's layoutOrbit.
+    private static func chakra(radiusX: CGFloat, radiusY: CGFloat, card: CGSize) -> (size: CGFloat, y: CGFloat) {
+        let places = (0..<5).map { index -> CGPoint in
+            let angle = Double(index) * 2 * .pi / 5 - .pi / 2
+            return CGPoint(x: max(0, abs(cos(angle) * radiusX) - card.width / 2), y: sin(angle) * radiusY)
+        }
+        let above = radiusY - card.height / 2
+        let below = places[2].y - card.height / 2
+        let y = (places[2].x * places[2].x + below * below - above * above) / (2 * (above + below))
+        let clear = places.map { hypot($0.x, max(0, abs($0.y - y) - card.height / 2)) }.min() ?? 0
+        return (min(300, clear * 1.6), y)
     }
 }
 
@@ -66,7 +74,6 @@ private struct StageCard: View {
     let image: NSImage
     let width: CGFloat
     let active: Bool
-    let preview: Bool
 
     var body: some View {
         VStack(spacing: 7) {
@@ -80,7 +87,6 @@ private struct StageCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 7)
                     .stroke(active ? Palette.gold : Palette.ivory.opacity(0.19), lineWidth: active ? 1.5 : 0.7))
                 .shadow(color: active ? Palette.gold.opacity(0.14) : .clear, radius: 14)
-                .opacity(active || preview ? 1 : 0.82)
 
             VStack(spacing: 1) {
                 HStack(spacing: 5) {
@@ -98,35 +104,5 @@ private struct StageCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Stage \(stage.id) of 5, \(stage.label)\(active ? ", current stage" : "")")
         .accessibilityIdentifier(stage.assetID)
-    }
-}
-
-private struct ActiveFocus: View {
-    let stage: Stage
-    let artwork: ArtworkLibrary
-    let availableHeight: CGFloat
-    let paused: Bool
-
-    var body: some View {
-        let compact = availableHeight < 240
-        let imageHeight = max(65, availableHeight - (compact ? 92 : 113))
-        VStack(spacing: 0) {
-            Eyebrow(text: "\(paused ? "PAUSED  ·  " : "")FORM \(String(format: "%02d", stage.id)) / 05")
-                .padding(.bottom, compact ? 10 : 14)
-            Image(nsImage: artwork.image(for: stage))
-                .resizable().interpolation(.high).scaledToFit()
-                .frame(maxWidth: .infinity).frame(height: imageHeight)
-                .shadow(color: Palette.gold.opacity(0.09), radius: 25)
-                .accessibilityLabel(stage.label)
-                .accessibilityIdentifier("active-artwork")
-            Text(stage.title)
-                .font(Palette.hindi(compact ? 25 : 34)).foregroundColor(Palette.ivory)
-                .lineLimit(1).minimumScaleFactor(0.75)
-                .padding(.top, compact ? 13 : 18)
-            Text(stage.context.isEmpty ? " " : stage.context)
-                .font(Palette.hindi(compact ? 15 : 18)).foregroundColor(Palette.gold.opacity(0.9))
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .combine)
     }
 }

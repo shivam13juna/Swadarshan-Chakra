@@ -16,7 +16,7 @@
 
 <br>
 
-![The setup screen: the five forms arranged in a circle, with your practice settings on the right](docs/screenshots/setup.jpg)
+![The setup screen: the five forms in a circle around the turning chakra, with your practice settings on the right](docs/screenshots/setup.jpg)
 
 ## What it does
 
@@ -134,7 +134,7 @@ After three seconds the step begins on its own. Press <kbd>Space</kbd>, or click
 
 ![The card that opens the second cycle: the gold chakra above the words "Cycle 2"](docs/screenshots/cycle-card.jpg)
 
-Each cycle opens with a short card: the gold chakra turning in the same soft golden aura as the menu screen, above *Cycle 1*, *Cycle 2*, and so on. After three seconds it gives way to step 1's card, and then the first step begins. Neither card is counted as practice time, and every step still gets its full time. <kbd>Space</kbd> or a click on the right half of either card begins the step at once; <kbd>⌘</kbd> <kbd>Z</kbd> or the left half goes back to the last step of the cycle before.
+Each cycle opens with a short card: the gold chakra, which turns at the centre of the setup screen too, goes once around in its soft golden aura above *Cycle 1*, *Cycle 2*, and so on. After three seconds it gives way to step 1's card, and then the first step begins. Neither card is counted as practice time, and every step still gets its full time. <kbd>Space</kbd> or a click on the right half of either card begins the step at once; <kbd>⌘</kbd> <kbd>Z</kbd> or the left half goes back to the last step of the cycle before.
 
 With freestyle cycles, this is the moment to decide on one more. **End now**, in the bottom-right corner of either card, finishes the practice there, with every cycle you've completed.
 
@@ -155,7 +155,7 @@ The screen ends at its footer. Scroll down for **Step by step**, which breaks th
 
 Further down, [your practice history](#your-journey) already includes this session. Scroll down or choose **View history** to see it.
 
-Press <kbd>Return</kbd> to practice again.
+**Back to home screen**, or <kbd>Return</kbd>, takes you to setup, ready for another practice.
 
 ## Your journey
 
@@ -198,12 +198,13 @@ You can also switch at any time, as in any Mac app: click the green window butto
 The Android app is the same practice made for a phone, with the pictures on board, so it works offline. Sign in with Google and it shares one history with your Mac and the website; without an account, your history stays on the phone.
 
 - **Install:** on the phone, download `Swadarshan-Chakra-<version>.apk` from the [latest release](https://github.com/shivam13juna/Swadarshan-Chakra/releases/latest), or copy it over with a USB cable or Google Drive, and open it. Android asks once to allow installing apps from that source. A newer copy installs over it and keeps your history.
-- **Next step:** swipe left across the picture, or press **Volume +**. On a step's card it begins the step at once; from a pause it resumes and moves on.
-- **Previous step:** swipe right, or press **Volume −**.
-- **Hide the text:** tap the middle of a step, as <kbd>S</kbd> does on a computer, and tap again to bring it back. The sides of the screen take no taps, so holding the phone by its edges changes nothing.
+- **Next step:** tap the right side of the screen, swipe left, or press **Volume +**. On a step's card it begins the step at once; from a pause it resumes and moves on.
+- **Previous step:** tap the left side, swipe right, or press **Volume −**.
+- **Hide the text:** tap the middle of a step, as <kbd>S</kbd> does on a computer, and tap again to bring it back. Only short, clean taps count: a finger resting on a side, one on the phone's very edge, or a tap that just misses a button changes nothing.
+- **Landscape:** tick **Start sessions in landscape**, above **Begin meditation**, and the screen turns sideways for the whole practice and back upright when it ends, whether the phone's auto-rotate is on or off. Without it, the screen turns with the phone as usual.
 - **Pause:** press **Back** (the button or the gesture). Back again resumes.
 - From **Begin** until the practice ends, paused or not, the screen stays on, so the volume keys always reach the app, and the status and navigation bars are hidden. The first time, Android says how to bring them back; tap **Got it**, and until you do the volume keys still change the volume.
-- Each picture fills the screen. Held upright, a phone shows the middle of it, or in the fifth the figure beneath the light; turn the phone sideways to see it whole.
+- Each picture fills the screen. Held upright, a phone shows the middle of it, or in the fifth the figure beneath the light; start the session in landscape, or turn the phone sideways, to see it whole.
 - Leaving the app or locking the phone pauses the practice, as switching away does on the Mac. A glance at the notification shade doesn't.
 - **One history everywhere:** tap **Sign in to sync**, then **Sign in with Google**, and choose the account you use on your Mac or the website. The phone's own account picker opens. You then choose which of the phone's practices to add. Without a connection, practices wait on the phone and sync later.
 - Without an account, **Backups → Export backup…** saves your history, to Drive or Downloads, to import on the Mac.
@@ -212,7 +213,7 @@ The Android app is the same practice made for a phone, with the pictures on boar
 
 | Keys | Action |
 |---|---|
-| <kbd>Return</kbd> | Begin · Resume · Practice again |
+| <kbd>Return</kbd> | Begin · Resume · Back to home screen |
 | <kbd>Space</kbd> | Next step, or start a step right away from its card; from a pause, carry on to the next step (or click the right half of the screen) |
 | <kbd>⌘</kbd> <kbd>Z</kbd> | Back to the step before, during practice (or click the left half) |
 | <kbd>Esc</kbd> | Pause · Resume |

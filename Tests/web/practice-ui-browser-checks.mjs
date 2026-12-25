@@ -19,6 +19,7 @@ const server = createServer(async (req, res) => {
     const file = resolve(root, 'web', path === '/' ? 'index.html' : '.' + path);
     if (!file.startsWith(resolve(root, 'web') + '/')) throw new Error('bad path');
     const body = await readFile(file);
+    if (path === '/app.js' && req.headers.referer?.endsWith('?slow')) await delay(400);
     res.writeHead(200, { ...headers, 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Content-Length': body.length });
     res.end(body);
   } catch { res.writeHead(404); res.end(); }
@@ -68,7 +69,9 @@ try {
     pending.set(requestId, { resolve, reject, method, stack:new Error('Request '+method+' '+JSON.stringify(params).slice(0,200)) });
     socket.send(JSON.stringify({ id: requestId, method, params, sessionId }));
   });
-  async function page(width = 1440, height = 900) {
+  /// `phone` runs the page as the Android app does: touched, not clicked, with a stand-in for its activity that
+  /// records what the page asks for. `slow` holds its code back, and notes each frame's look until it's there.
+  async function page(width = 1440, height = 900, { phone = false, slow = false } = {}) {
     const { browserContextId } = await send('Target.createBrowserContext');
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -79,7 +82,13 @@ try {
     await call('Emulation.setTimezoneOverride', {timezoneId: 'Asia/Kolkata'});
     await call('Emulation.setFocusEmulationEnabled', { enabled: true });
     await call('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: phone });
+    if (phone) {
+      await call('Emulation.setTouchEmulationEnabled', { enabled: true });
+      await call('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = [];
+        window.SwadarshanAndroid = { insets: () => '{"top":52,"right":0,"bottom":24,"left":0}', setPracticing: on => window.__asked.push(on ? 'begin' : 'end'),
+          setOrientation: way => window.__asked.push(way), saveBackup: () => {}, signIn: () => {}, signOut: () => {} };` });
+    }
     await call('Page.addScriptToEvaluateOnNewDocument', { source: `
       const RealDate = Date;
       window.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [1795003200000])); } static now() { return 1795003200000; } };
@@ -102,7 +111,11 @@ try {
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
       return result.result.value;
     };
-    await call('Page.navigate', { url });
+    if (slow) await call('Page.addScriptToEvaluateOnNewDocument', { source: `window.__frames = []; (function look() {
+      const app = document.querySelector('#app'), placed = document.querySelectorAll('.stage-card').length === 5 && document.querySelector('#orbit-chakra').style.left !== '';
+      if (app) window.__frames.push((getComputedStyle(app).opacity === '1' ? 'shown' : 'hidden') + (placed ? ' laid out' : ''));
+      requestAnimationFrame(look); })();` });
+    await call('Page.navigate', { url: url + (slow ? '?slow' : '') });
     for (let i = 0; i < 100; i++) {
       if (await evaluate(`document.querySelector('#begin-button')?.disabled === false && document.querySelector('#setup-note')?.textContent.length > 0 && document.querySelector('#cycle-chakra')?.complete`)) break;
       await delay(50);
@@ -207,19 +220,41 @@ try {
     const p = await page(width,height); await p.begin('freestyle'); await space(p);
     await p.screenshot('visible-'+width);
     check(await p.evaluate("(()=>{const r=document.querySelector('#stage .practice-ui-hint').getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight;})()"), 'S hint fits '+width);
-    check(await p.evaluate("document.querySelector('#running-controls').getBoundingClientRect().bottom <= document.querySelector('#stage .practice-ui-hint').getBoundingClientRect().top"), 'S hint does not overlap other shortcuts at '+width);
+    check(await p.evaluate("(() => { const hints = document.querySelector('#running-controls .hints').getBoundingClientRect(); return hints.height > 0 && hints.bottom <= document.querySelector('#stage .practice-ui-hint').getBoundingClientRect().top; })()"), 'S hint does not overlap other shortcuts at '+width);
     await toggle(p); await p.screenshot('hidden-'+width);
     await esc(p); await p.screenshot('paused-'+width);
     check(!await hidden(p), 'pause controls return at '+width);
     await p.close();
   };
-  // Setup on the larger phones, where the picture in the middle has just enough room between the cards.
-  const orbit = async ([width, height]) => {
-    const p = await page(width, height);
-    const apart = await p.evaluate(`(() => { const box = n => n.getBoundingClientRect(), art = box(document.querySelector('#focus-art'));
-      const shown = getComputedStyle(document.querySelector('#orbit-focus')).visibility !== 'hidden' && art.width > 0 && !document.querySelector('#orbit').classList.contains('is-crowded');
-      return { shown, width: Math.round(art.width), clear: [...document.querySelectorAll('.stage-card')].every(card => { const r = box(card); return art.right <= r.left || art.left >= r.right || art.bottom <= r.top || art.top >= r.bottom; }) }; })()`);
-    check(apart.shown && apart.clear && apart.width > 100, `setup ${width}: the picture in the middle stays clear of the cards (${JSON.stringify(apart)})`);
+  // Setup: the cycle card's chakra in the middle of the five forms, clear of them all, at every size.
+  const orbit = async ([width, height, phone]) => {
+    const p = await page(width, height, { phone });
+    const seen = await p.evaluate(`(() => { const box = n => n.getBoundingClientRect(), chakra = box(document.querySelector('#orbit-chakra')), middle = { x: chakra.x + chakra.width / 2, y: chakra.y + chakra.height / 2 };
+      const away = [...document.querySelectorAll('.stage-card')].map(card => box(card)).map(r => Math.hypot(Math.max(0, r.left - middle.x, middle.x - r.right), Math.max(0, r.top - middle.y, middle.y - r.bottom)));
+      const panel = box(document.querySelector('#setup')), outer = [...document.querySelectorAll('.stage-card')].map(box);
+      return { size: Math.round(chakra.width), clear: Math.min(...away) / (chakra.width / 2), first: away[0], foot: away[2], left: Math.min(...outer.map(r => r.left)) - panel.left, right: panel.right - Math.max(...outer.map(r => r.right)),
+        header: box(document.querySelector('.brand-mark')).top, wide: document.documentElement.scrollWidth, pictures: document.querySelectorAll('#orbit .stage-card img').length, others: document.querySelectorAll('#orbit img').length }; })()`);
+    check(seen.size >= (width < 360 ? 64 : 80) && seen.size <= 300 && seen.clear > 1.2 && Math.abs(seen.first - seen.foot) < 1 && seen.pictures === 5 && seen.others === 6 && seen.wide <= width, `setup ${width}: the chakra stands in the middle, clear of the five forms (${JSON.stringify(seen)})`);
+    if (width < 760) check(Math.abs(seen.left) < 1.5 && Math.abs(seen.right) < 1.5 && seen.header >= (phone ? 52 : 0) + 20, `setup ${width}: the outer forms line up with the panel, and the header has room above it (${JSON.stringify(seen)})`);
+    await p.screenshot('setup-'+width);
+    // On a phone the account button comes a moment after the page. Before it and with it, the name stands on one
+    // line above today's button, clear of both, and nothing below moves.
+    if (width < 480) {
+      const header = await p.evaluate(`(() => { const box = selector => document.querySelector(selector).getBoundingClientRect(), button = document.querySelector('#account-button'), text = document.createRange();
+        text.selectNodeContents(document.querySelector('.brand-hindi'));
+        const rows = () => { const name = text.getBoundingClientRect(), today = box('#today-button'); return { lines: text.getClientRects().length, under: Math.round(today.top - box('.brand-text').bottom), today: today.top, circle: box('#orbit').top,
+          beside: button.hidden ? null : Math.round(box('#account-button').left - name.right), inside: Math.max(today.right, box('#account-button').right) <= innerWidth - 19 }; };
+        const alone = rows(); button.textContent = 'Synced · Account'; button.hidden = false; return { alone, both: rows() }; })()`);
+      check([header.alone, header.both].every(rows => rows.lines === 1 && rows.under >= 18 && rows.inside) && header.both.beside >= 6 && Math.abs(header.both.today - header.alone.today) < 0.5 && Math.abs(header.both.circle - header.alone.circle) < 0.5,
+        `setup ${width}: the header's two rows, before the account button and with it (${JSON.stringify(header)})`);
+    }
+    await p.close();
+  };
+  // Nothing shows until the page's code has laid it out: not the chakra in a corner, nor a header without its room.
+  const starting = async ([width, height, phone]) => {
+    const p = await page(width, height, { phone, slow: true }); await delay(100);
+    const looks = await p.evaluate('window.__frames'), order = looks.filter((look, index) => look !== looks[index - 1]);
+    check(order.join(' > ') === 'hidden > shown laid out' && looks.filter(look => look === 'hidden').length > 3, `starting ${width}: the page shows once it is laid out (${JSON.stringify(order)})`);
     await p.close();
   };
   // The screen stays on from Begin until the practice ends, paused or not, while the page is in front.
@@ -248,7 +283,7 @@ try {
     await action(p, 'end-after-cycle'); await spaces(p, 9);
     await waitFor(p, "document.querySelector('#app').dataset.phase === 'complete'");
     check(await held() === 0, 'wake lock: let go once the practice is complete');
-    await action(p, 'practice-again');
+    await action(p, 'home');
     await p.begin('perStep');
     await waitFor(p, 'window.__wake.held === 1');
     await esc(p); await action(p, 'end'); await click(p, '#confirm-button');
@@ -284,8 +319,9 @@ try {
     await action(p, 'cancel-cycle-end'); await spaces(p, 10);
     check(await phase(p) === 'running' && await text('#cycles-completed') === '2 cycles completed' && await kept() === '2/2', at + ': cancelled, the cycles go on');
     await action(p, 'end-after-cycle'); await p.screenshot('open-ending-'+width); await spaces(p, 9);
+    check(await text('.completion-buttons .gold-button') === 'Back to home screen' && await text('#footer-shortcut') === 'Return Back to home screen', at + ': the way back says where it leads');
     check(await phase(p) === 'complete' && await text('#completed-cycles') === '3 cycles completed this session' && !await shown('#planned-summary') && await kept() === '3/3', at + ': the practice ends after its third cycle, none of it planned');
-    await action(p, 'practice-again');
+    await action(p, 'home');
     check(await p.evaluate("document.querySelector('#cycles-mode').value") === 'freestyle', at + ': setup keeps the choice');
     await p.begin('perStep'); await spaces(p, 10); await action(p, 'end-between-cycles');
     check(await phase(p) === 'complete' && await text('#completed-cycles') === '1 cycle completed this session' && !await shown('#planned-summary') && await kept() === '1/1 3/3', at + ': End now, on the card, finishes with what is complete');
@@ -453,26 +489,83 @@ try {
     await p.close();
   };
 
-  // The header's chakra is all that moves on setup: in small turns, so the screen rests between them, and not at
-  // all behind a panel, whose blur would otherwise be drawn again at every turn.
-  const quietHeader = async () => {
-    const p = await page(390, 844); await p.call('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
-    const turning = () => p.evaluate(`(() => { const running = document.getAnimations().filter(a => a.playState === 'running');
-      return { running: running.map(a => a.effect.target.closest('.brand-mark') ? 'chakra' : a.effect.target.className).join(), easing: getComputedStyle(document.querySelector('.brand-mark img')).animationTimingFunction }; })()`);
+  // The two chakras are all that moves on setup, in small steps on a phone, so that its screen rests between them.
+  // Behind a panel, whose blur would otherwise be drawn again at every turn, both hold still. The one in the middle
+  // turns as the cycle card's does, and that one once around, for as long as its card is shown.
+  const chakras = async ([width, height, steps]) => {
+    const p = await page(width, height); await p.call('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    const turning = () => p.evaluate(`document.getAnimations().filter(a => a.playState === 'running').map(a => { const time = a.effect.getTiming(); return [a.effect.target.parentElement.className || a.effect.target.className, time.duration / 1000, time.iterations, getComputedStyle(a.effect.target).animationTimingFunction].join(' '); }).sort().join(' | ')`);
     // The pictures load and fade in first.
     await waitFor(p, "[...document.querySelectorAll('.stage-large')].every(picture => picture.classList.contains('is-loaded') && picture.getAnimations().every(fade => fade.playState !== 'running'))");
-    const before = await turning();
+    const before = await turning(), expected = `brand-mark 60 Infinity steps(900) | orbit-chakra 15 Infinity ${steps}`;
     await p.evaluate("document.querySelector('[data-action=\"add-practice\"]').click()"); await waitFor(p, "document.querySelector('dialog[open]') !== null"); await delay(400);
     const behind = await turning();
     await p.evaluate("document.querySelector('dialog[open]').close()"); await delay(100);
     const after = await turning();
-    check(before.running === 'chakra' && before.easing === 'steps(900)' && behind.running === '' && after.running === 'chakra', `header: the chakra turns in small steps and rests behind a panel (${JSON.stringify([before, behind, after])})`);
+    check(before === expected && behind === '' && after === expected, `chakras ${width}: they turn, and rest behind a panel (${JSON.stringify([before, behind, after])})`);
+    const turn = selector => p.evaluate(`(() => { const [a] = document.querySelector('${selector}').getAnimations(); return a && [a.effect.getTiming().duration, ...a.effect.getKeyframes().map(k => k.transform)].join(' '); })()`);
+    const middle = await turn('#orbit-chakra img'); await p.begin('freestyle');
+    const card = await turn('#cycle-chakra');
+    check(middle === '15000 rotate(0deg) scaleX(-1) rotate(360deg) scaleX(-1)' && card === '3000 rotate(0deg) scaleX(-1) rotate(360deg) scaleX(-1)', `chakras ${width}: the middle one turns the same way as the card's, which goes once around (${JSON.stringify([middle, card])})`);
     await p.close();
   };
 
-  // Each opens its own page in its own browser context, so they run side by side.
-  await Promise.all([...['perStep', 'total', 'freestyle'].map(modes), ...[[1024, 640], [390, 844], [844, 390]].map(hints), ...[[412, 915], [430, 932]].map(orbit), ...[[412, 915], [768, 1024], [1440, 900]].map(pictures), wakeLock(), quietHeader(),
-    ...[[1440, 900], [390, 844]].flatMap(size => [pastPractices(size), views(size), freestyleCycles(size)])]);
+  // The Android app: a tap on either side steps, one in the middle hides the text, and what isn't quite a tap, or
+  // lands by a button, does nothing; the screen turns sideways for a practice only when setup says so.
+  const androidApp = async ([width, height]) => {
+    const p = await page(width, height, { phone: true }), at = `app ${width}`;
+    const touches = (type, points) => p.call('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y]) => ({ x: Math.round(x), y: Math.round(y) })) });
+    const finger = async (from, to = from, hold = 40) => { await touches('touchStart', [from]); if (to !== from) for (const share of [0.3, 0.6, 1]) await touches('touchMove', [[from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share]]); await delay(hold); await touches('touchEnd', []); await delay(90); };
+    const tap = (x, y = 0.4) => finger([width * x, height * y]);
+    const now = () => p.evaluate("[document.querySelector('.view.is-visible').id, document.querySelector('.view.is-visible').id === 'stage' ? document.querySelector('#step-text').textContent.slice(5, 7) : '', document.querySelector('#app').classList.contains('practice-ui-hidden') ? 'quiet' : '', document.querySelector('#app').dataset.phase].filter(Boolean).join(' ')");
+    const expect = async (expected, what) => { const seen = await now(); check(seen === expected, `${at}: ${what} (${seen}, not ${expected})`); };
+    const asked = () => p.evaluate("window.__asked.splice(0).join(' ')");
+    const press = async selector => { const point = await p.evaluate(`(() => { const n = document.querySelector('${selector}'); n.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = n.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`); await finger(point); };
+    const begin = async () => { await p.evaluate("document.querySelector('#begin-button').click()"); await delay(60); };
+
+    check(await asked() === '' && await p.evaluate("getComputedStyle(document.querySelector('label:has(#starts-in-landscape)')).display === 'flex' && !document.querySelector('#starts-in-landscape').checked"), at + ': the landscape option is there, and off');
+    check(await p.evaluate("(() => { const o = document.querySelector('#overview'), band = () => o.classList.contains('is-scrolled'); return new Promise(done => { const before = band(); o.scrollTop = 300; setTimeout(() => { const down = band(); o.scrollTop = 0; setTimeout(() => done(!before && down && !band()), 120); }, 120); }); })()"), at + ': the band behind the status bar comes only with scrolling');
+    await begin(); check(await asked() === 'begin', at + ': without it, the screen is left as the phone is held');
+    await expect('cycle-card running', "the cycle's card"); await tap(0.5); await expect('cycle-card running', 'a tap in the middle of a card does nothing');
+    await tap(0.85); await expect('stage 01 running', 'a tap on the right of a card begins the step');
+    await tap(0.5); await expect('stage 01 quiet running', 'a tap in the middle hides the text'); await tap(0.5); await expect('stage 01 running', 'and brings it back');
+    await tap(0.75); await expect('dial-card running', 'a tap on the right moves on'); await tap(0.75); await expect('stage 02 running', 'and begins the next step from its card');
+    await tap(0.25); await expect('stage 01 running', 'a tap on the left goes back'); await tap(0.25); await expect('stage 01 running', 'though not from the first step');
+    await finger([width * 0.85, height * 0.4], undefined, 750); await expect('stage 01 running', 'a finger resting there does nothing');
+    await finger([4, height * 0.4]); await finger([width - 4, height * 0.4]); await expect('stage 01 running', "nor one on the phone's very edge");
+    await finger([width * 0.85, height * 0.3], [width * 0.85, height * 0.6]); await expect('stage 01 running', 'nor an upward or downward drag');
+    await touches('touchStart', [[width * 0.8, height * 0.4], [width * 0.6, height * 0.4]]); await delay(40); await touches('touchEnd', []); await delay(90); await expect('stage 01 running', 'nor two fingers');
+    const button = await p.evaluate("(() => { const r = document.querySelector('#stage [data-cycle-end] button').getBoundingClientRect(); return [r.x, r.y, r.right, r.bottom]; })()");
+    await finger([Math.min(button[0] + 20, width * 0.28), button[1] - 9]); await finger([(button[0] + button[2]) / 2, button[3] + 6]); await expect('stage 01 running', 'nor a tap that just misses a button'); check(await p.evaluate("document.querySelector('#stage .cycle-end-pending').hidden"), at + ': which presses nothing either');
+    await finger([width * 0.75, height * 0.4], [width * 0.25, height * 0.42]); await expect('dial-card running', 'a swipe to the left still moves on'); await tap(0.85); await finger([width * 0.25, height * 0.4], [width * 0.75, height * 0.42]); await expect('stage 01 running', 'and one to the right goes back');
+    await p.evaluate('window.androidBack()'); await expect('stage 01 paused', 'Back pauses'); await tap(0.15, 0.3); await tap(0.5, 0.3); await expect('stage 01 paused', 'paused, the left and the middle do nothing');
+    await tap(0.85, 0.3); await expect('dial-card running', 'and the right resumes and moves on');
+    await p.evaluate('window.androidBack()'); await press('#paused-controls [data-action="end"]'); await press('#confirm-button'); check(await phase(p) === 'ready' && await asked() === 'end', at + ': ended, the screen is still as the phone is held');
+
+    await press('label:has(#starts-in-landscape)'); check(await asked() === 'portrait', at + ': ticked, setup stays upright');
+    await begin(); check(await asked() === 'begin landscape', at + ': Begin turns the screen sideways');
+    await tap(0.85); await p.evaluate('window.androidBack()'); await press('#paused-controls [data-action="restart"]'); await press('#confirm-button'); check(await phase(p) === 'running' && await asked() === '', at + ': paused, asked, and begun again, it stays so');
+    for (let i = 0; i < 14 && await phase(p) !== 'complete'; i++) { await p.evaluate("window.androidStep('next', false)"); await delay(30); }
+    check(await phase(p) === 'complete' && await asked() === 'end portrait', at + ': finished, upright again');
+    await press('.completion-buttons [data-action="home"]'); check(await phase(p) === 'ready' && await asked() === '', at + ': Back to home screen leads to setup');
+    await p.evaluate('window.__before = true'); await p.call('Page.reload'); await waitFor(p, "!window.__before && document.querySelector('#setup-note')?.textContent.length > 0");
+    check(await asked() === 'portrait' && await p.evaluate("document.querySelector('#starts-in-landscape').checked"), at + ': remembered the next time');
+    await press('label:has(#starts-in-landscape)'); check(await asked() === 'any', at + ': unticked, the screen follows the phone again');
+    await p.close();
+  };
+
+  // Each opens its own page in its own browser context, so they run side by side, ten at a time: a card shows for
+  // three seconds, which a busier browser can take to answer. The longest go first.
+  const jobs = [
+    ...[[412, 915], [915, 412]].map(size => () => androidApp(size)), ...['perStep', 'total', 'freestyle'].map(mode => () => modes(mode)),
+    ...[[1440, 900], [390, 844]].flatMap(size => [views, freestyleCycles, pastPractices].map(job => () => job(size))),
+    ...[[412, 915], [768, 1024], [1440, 900]].map(size => () => pictures(size)), wakeLock,
+    ...[[390, 844, 'steps(450)'], [1440, 900, 'linear']].map(size => () => chakras(size)),
+    ...[[1024, 640], [390, 844], [844, 390]].map(size => () => hints(size)),
+    ...[[320, 640], [360, 740, true], [390, 844], [412, 915, true], [430, 932], [768, 1024], [1024, 640], [1440, 900], [2560, 1440]].map(size => () => orbit(size)),
+    ...[[412, 915, true], [390, 844], [1440, 900]].map(size => () => starting(size)),
+  ];
+  await Promise.all(Array.from({ length: 10 }, async () => { while (jobs.length) await jobs.shift()(); }));
   check(errors.length===0, 'no browser or CSP errors: '+errors.join('; '));
   console.log(`${checks} practice UI browser checks passed`);
 } finally {

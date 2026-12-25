@@ -114,9 +114,9 @@ struct TimeSummaryPanel: View {
                 }
             }
             HStack(spacing: 10) {
-                Button("Practice again", action: model.practiceAgain).buttonStyle(GoldButtonStyle())
+                Button("Back to home screen", action: model.backToHome).buttonStyle(GoldButtonStyle())
                     .keyboardShortcut(.return, modifiers: [])
-                    .accessibilityIdentifier("practice-again")
+                    .accessibilityIdentifier("back-to-home")
                 Button("View history", action: model.showJourney).buttonStyle(QuietButtonStyle())
                 Button("Close", action: model.close).buttonStyle(QuietButtonStyle())
             }

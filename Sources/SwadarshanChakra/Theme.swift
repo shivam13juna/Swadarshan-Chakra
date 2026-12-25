@@ -55,7 +55,7 @@ struct BrandMark: View {
     }
 }
 
-/// The shared gold aura behind the header and cycle card's chakra. It stays still as the image turns.
+/// The shared gold aura behind the header's, setup's and the cycle card's chakra. It stays still as the image turns.
 struct BrandHalo: View {
     let size: CGFloat
 
@@ -69,16 +69,19 @@ struct BrandHalo: View {
     }
 }
 
-/// The header's chakra: it turns once a minute in a soft gold halo. It turns only while the window
-/// can be seen (`active`) and holds still with Reduce Motion.
+/// A chakra turning clockwise in a soft gold halo, for as long as it's on view: the header's, once a minute, and
+/// setup's, faster and mirrored as on the cycle card. It turns only while the window can be seen (`active`) and
+/// holds still with Reduce Motion.
 struct SpinningBrandMark: View {
     let image: NSImage
     let size: CGFloat
     let active: Bool
+    var secondsPerTurn: TimeInterval = 60
+    var mirrored = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TurningImage(image: image, turning: active && !reduceMotion)
+        TurningImage(image: image, turning: active && !reduceMotion, secondsPerTurn: secondsPerTurn, mirrored: mirrored)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
             .background {
@@ -92,25 +95,43 @@ struct SpinningBrandMark: View {
 private struct TurningImage: NSViewRepresentable {
     let image: NSImage
     let turning: Bool
+    let secondsPerTurn: TimeInterval
+    let mirrored: Bool
 
-    func makeNSView(context: Context) -> TurningImageView { TurningImageView(image: image) }
+    func makeNSView(context: Context) -> TurningImageView {
+        TurningImageView(image: image, secondsPerTurn: secondsPerTurn, mirrored: mirrored)
+    }
     func updateNSView(_ view: TurningImageView, context: Context) { view.turning = turning }
 }
 
-private final class TurningImageView: NSView {
+final class TurningImageView: NSView {
     private let image: NSImage
+    private let secondsPerTurn: TimeInterval
+    private let mirrored: Bool
+    /// The layer that turns, and in it the picture, mirrored first so that the turn keeps its direction.
     private let turningLayer = CALayer()
+    private let picture = CALayer()
 
     var turning = false {
         didSet { if turning != oldValue { updateTurning() } }
     }
 
-    init(image: NSImage) {
+    /// How far it is turned as the screen shows it, in degrees clockwise, or nil while it stands still.
+    var shownTurn: Double? {
+        guard turning, let angle = turningLayer.presentation()?.value(forKeyPath: "transform.rotation.z") as? Double else { return nil }
+        return (-angle * 180 / .pi).truncatingRemainder(dividingBy: 360)
+    }
+
+    init(image: NSImage, secondsPerTurn: TimeInterval, mirrored: Bool) {
         self.image = image
+        self.secondsPerTurn = secondsPerTurn
+        self.mirrored = mirrored
         super.init(frame: .zero)
         wantsLayer = true
-        turningLayer.contentsGravity = .resizeAspect
-        turningLayer.minificationFilter = .trilinear
+        picture.contentsGravity = .resizeAspect
+        picture.minificationFilter = .trilinear
+        if mirrored { picture.transform = CATransform3DMakeScale(-1, 1, 1) }
+        turningLayer.addSublayer(picture)
         turningLayer.isHidden = true
         layer?.addSublayer(turningLayer)
     }
@@ -126,25 +147,33 @@ private final class TurningImageView: NSView {
         CATransaction.setDisableActions(true)
         turningLayer.bounds = CGRect(origin: .zero, size: bounds.size)
         turningLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        picture.bounds = turningLayer.bounds
+        picture.position = turningLayer.position
         CATransaction.commit()
     }
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         let scale = window?.backingScaleFactor ?? 2
-        turningLayer.contentsScale = image.recommendedLayerContentsScale(scale)
-        turningLayer.contents = image.layerContents(forContentsScale: turningLayer.contentsScale)
+        picture.contentsScale = image.recommendedLayerContentsScale(scale)
+        picture.contents = image.layerContents(forContentsScale: picture.contentsScale)
     }
 
     // Still, the image is drawn like any view, so offscreen renders (the README screenshots) include it.
     override func draw(_ dirtyRect: NSRect) {
         guard !turning else { return }
+        if mirrored {
+            let flip = NSAffineTransform()
+            flip.translateX(by: bounds.width, yBy: 0)
+            flip.scaleX(by: -1, yBy: 1)
+            flip.concat()
+        }
         image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1,
                    respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
     }
 
     private func updateTurning() {
-        if turningLayer.contents == nil { viewDidChangeBackingProperties() }
+        if picture.contents == nil { viewDidChangeBackingProperties() }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         turningLayer.isHidden = !turning
@@ -153,7 +182,7 @@ private final class TurningImageView: NSView {
             let turn = CABasicAnimation(keyPath: "transform.rotation.z")
             turn.fromValue = 0
             turn.toValue = -2 * Double.pi // clockwise, as on the web
-            turn.duration = 60
+            turn.duration = secondsPerTurn
             turn.repeatCount = .infinity
             turningLayer.add(turn, forKey: "turn")
         } else {

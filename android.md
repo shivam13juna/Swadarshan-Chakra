@@ -1,6 +1,6 @@
 # Android app
 
-Built 23 December 2026 for version 1.8.4 (build 16). The app runs the practice offline from the website's own files, bundled in the APK. Since 1.8.6 (24 December 2026) it can sign in with Google and share one history with the Mac and the website. Play Store distribution and testing on a physical phone are still to come.
+Built 23 December 2026 for version 1.8.4 (build 16). The app runs the practice offline from the website's own files, bundled in the APK. Since 1.8.6 (24 December 2026) it can sign in with Google and share one history with the Mac and the website. Since 1.8.7 (25 December 2026) taps on the sides step, a practice can start in landscape, and the screens have room to breathe. Play Store distribution and testing on a physical phone are still to come.
 
 ## Approach
 
@@ -12,18 +12,24 @@ The APK asks for internet access and the network's state, only to sign in and sy
 
 ## Controls
 
-The owner asked for these on 23 December 2026:
+The owner asked for these on 23 December 2026, and for the taps on the sides on 25 December:
 
 | Action | Result |
 | --- | --- |
-| Swipe left across a step or a card | Next step, as Space. On a card the step begins at once; from a pause it resumes and moves on. |
-| Swipe right | The step before, as ⌘Z, with the same letting-go of time. Nothing while paused or on the first step. |
-| Volume + / Volume − | Next / previous step, exactly as the swipes. Held keys move once. The volume itself never changes during a practice. Outside one, the keys work as usual. |
-| Tap the middle of a step | Shows or hides its text and controls, as S. The middle is the central 60% of the screen's width. Cards keep their chakra, dial, and cycle number. |
-| Tap near either side | Nothing, so holding the phone by its edges never changes a step. The web's tap-the-halves navigation is off in the app; TalkBack can still use the halves' Next/Previous buttons. |
+| Tap the right side of a step or a card, or swipe left | Next step, as Space. On a card the step begins at once; from a pause it resumes and moves on. |
+| Tap the left side, or swipe right | The step before, as ⌘Z, with the same letting-go of time. Nothing while paused or on the first step. |
+| Volume + / Volume − | Next / previous step, exactly as the taps and swipes. Held keys move once. The volume itself never changes during a practice. Outside one, the keys work as usual. |
+| Tap the middle of a step | Shows or hides its text and controls, as S. Cards keep their chakra, dial, and cycle number, and take no tap there. |
 | Back (button or gesture) | Pauses, and again resumes, as Esc. It cancels a restart/end question and closes the Add practice form. On setup or completion the app goes into the background. |
 
-A swipe has to travel at least 56 CSS pixels, mostly sideways. Vertical drags, second fingers, cancelled touches, and gestures begun before the screen changed do nothing. The hint row on a step reads **Vol − Previous step · Back Pause · Vol + Next step**, followed by "Swipe left for the next step, right to go back · Tap the middle to hide the text". The pause row reads **Back Resume · Vol + Next step**. Setup notes name the volume key instead of Space.
+Each side is 30% of the screen's width and the middle 40%, upright or sideways. Going back lets go of a step's time, so what isn't clearly a tap on a side does nothing:
+
+- A tap is under 0.6 seconds, by the touch's own clock, and moves less than 12 CSS pixels. A thumb resting on the screen isn't one.
+- The outermost 10 pixels take none: that is where fingers wrap around the phone.
+- Within 18 pixels of a button nothing steps, because Android may give such a tap to the button.
+- A swipe has to travel at least 56 pixels, mostly sideways. Vertical drags, second fingers, cancelled touches, and gestures begun before the screen changed do nothing.
+
+TalkBack uses the web's Next/Previous halves, which are off for touches here. The hint row on a step reads **Vol − Previous step · Back Pause · Vol + Next step**, followed by "Tap the right side for the next step, the left to go back, the middle to hide this text". The pause row reads **Back Resume · Vol + Next step**. Setup notes name a tap and the volume key instead of Space.
 
 ## Screen, bars, and leaving the app
 
@@ -35,9 +41,12 @@ A swipe has to travel at least 56 CSS pixels, mostly sideways. Vertical drags, s
 - **First practice:** Android shows its one-time "Viewing full screen" notice. It holds the keys until **Got it** is tapped.
 - **Leaving the app, locking the phone, or a call:** pauses the practice and saves its completed cycles, as leaving the page does. Coming back leaves it paused until it is resumed.
   - The app's own lifecycle decides this, not the page's focus. Pulling down the notification shade, or the system's notice, leaves the practice running.
-- **Layout:** the page sits below the status bar on setup and history, with a night-coloured band behind the bar's icons as they scroll. The activity passes the bar and camera-cutout insets to CSS as `--inset-*`, which app.css prefers over `env(safe-area-inset-*)`.
+- **Landscape:** with **Start sessions in landscape** ticked in setup, the screen is sideways for the same span, Begin to the end, and upright on setup, completion and history. The page asks (`setOrientation`) and the activity requests `SENSOR_LANDSCAPE` or `PORTRAIT`, both of which hold whether the phone's auto-rotate is on or off; sideways, it can be held either way round. Unticked, as it is at first, the screen turns with the phone (`UNSPECIFIED`). The choice is kept in localStorage as `startsInLandscape`. On tablets and unfolded phones, Android 16 leaves the orientation to the person and ignores such requests.
+- **Layout:** the page sits below the status bar on setup and history, 20 pixels clear of it. A night-coloured band fades in behind the bar's icons once something has scrolled beneath them. The activity passes the bar and camera-cutout insets to CSS as `--inset-*`, which app.css prefers over `env(safe-area-inset-*)`. Phones have their own spacing and type sizes in app.css, on the website too; until 1.8.7 they shared those of small computer windows, which the owner found "way too compact".
+- **Opening the app:** the page stays hidden (`is-starting` on `#app`, on the website too) until app.js has laid it out, so only the night shows between the splash screen and the finished page. The account button comes a moment later, into room kept for it.
+- **Turning chakras:** both turn in small steps, 15 a second in the header and 30 at the centre of the circle, and hold still behind a panel. Scrolled down to the history, nothing is drawn. On an emulator that draws with the processor, setup takes about 40% more of it than in 1.8.6; a smooth 60 a second would take about 70% more.
 - **Keyboard:** the on-screen keyboard shortens the page, for the Add practice form.
-- **Other:** rotation and folding keep the page and the practice as they are. If the system stops the page's renderer, the page starts again rather than the app crashing.
+- **Other:** turning and folding the phone keep the page and the practice as they are. If the system stops the page's renderer, the page starts again rather than the app crashing.
 
 ## Pictures in portrait
 
@@ -138,5 +147,15 @@ For Google sign-in (1.8.6), on a separate Android 15 emulator with WebView 124, 
 - **Debug build: 2 background checks.** A practice made elsewhere is there at once when the app comes back to the front, and within ten seconds if the connection was lost meanwhile.
 - **Leaving the picker without an account,** in both builds: the release says that the sign-in was cancelled, the debug build that it is a test copy. The rule that tells a refusal from a closed picker was also run on ten of the library's own exceptions.
 - **The real project** accepts requests from the app's address: its sign-in settings, a made-up token (refused as unreadable, as it should be), and Firestore's cross-origin check.
+
+For taps on the sides, landscape, and the new layout (1.8.7), on the same kind of Android 15 emulator, by real touches in a debug build, 77 checks:
+
+- **Taps: 23.** The right, the left, and the middle, on cards, steps, and from a pause; a resting finger, the very edges, and a near miss of Pause, which do nothing; swipes and volume keys as before.
+- **Landscape: 39.** Begin turns the screen and the end turns it back, with auto-rotate on, off, and off with the screen locked sideways; through a pause, the End now question, and leaving the app and coming back; the choice remembered.
+- **The phone itself turned on its side: 9.** Setup stays upright with the option on, the practice goes sideways either way round, and without the option the screen follows the phone.
+- **Look: 6.** The header's distance from the status bar, and its two rows with the account button and before it; nothing wider than the screen; nothing shown until it is laid out; the chakra's turning (24° a second, clockwise); and the band behind the status bar.
+- **Opening the app,** filmed: from the splash screen straight to the finished page, with only the account button joining it.
+- **Signed release build: 12 checks** of two practices in landscape, with auto-rotate off and on, read through the accessibility tree: the setting, the turn and the turn back, taps, volume keys, Back, and the way home.
+- **The phone's own rotation lock,** with auto-rotate off, stays as it was through a landscape practice, after it, and when the app is stopped halfway, so other apps open as before.
 
 Not yet verified: a physical phone, Android 8 to 14 for sign-in, 3-button navigation, TalkBack, a foldable, and process death mid-practice.

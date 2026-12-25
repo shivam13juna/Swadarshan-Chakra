@@ -68,6 +68,8 @@ const model = {
   secondsText: pad2(savedTime.enteredSecondsComponent),
   pauseReason: PAUSED,
   opensInFullScreen: storage.read("opensInFullScreen") !== "false",
+  /// The Android app's "Start sessions in landscape".
+  startsInLandscape: storage.read("startsInLandscape") === "true",
   /// Whether each step shows the countdown bar along its bottom edge. Freestyle has no countdown to show.
   showsCountdownBar: storage.read("showsCountdownBar") !== "false",
   showsPracticeUI: true,
@@ -340,7 +342,8 @@ function confirm() {
   update();
 }
 
-function practiceAgain() {
+/// From a finished practice back to setup, the home screen, ready for another.
+function backToHome() {
   savePractice({ ending: true });
   engine.reset();
   update();
@@ -458,14 +461,24 @@ function update() {
 }
 
 let androidPracticing = false;
+let androidOrientation = "any";
 
 /// From Begin until the practice ends, the Android app keeps the screen on, takes the volume keys, and
-/// hides the system bars; pauses and confirmations are still the practice.
+/// hides the system bars; pauses and confirmations are still the practice. With "Start sessions in landscape"
+/// the screen is sideways for as long, and upright the rest of the time, whatever the phone's auto-rotate says;
+/// without it, the screen turns with the phone as in any app.
 function updateAndroidPractice() {
+  if (!androidApp) return;
   const practicing = practiceUnderWay();
-  if (!androidApp || practicing === androidPracticing) return;
-  androidPracticing = practicing;
-  androidApp.setPracticing(practicing);
+  if (practicing !== androidPracticing) {
+    androidPracticing = practicing;
+    androidApp.setPracticing(practicing);
+  }
+  const orientation = !model.startsInLandscape ? "any" : practicing ? "landscape" : "portrait";
+  if (orientation !== androidOrientation) {
+    androidOrientation = orientation;
+    androidApp.setOrientation(orientation);
+  }
 }
 
 // MARK: Elements
@@ -481,11 +494,6 @@ const orbit = byId("orbit");
 const ring = byId("ring");
 const ringDashed = byId("ring-dashed");
 const orbitChakra = byId("orbit-chakra");
-const orbitFocus = byId("orbit-focus");
-const focusEyebrow = byId("focus-eyebrow");
-const focusArt = byId("focus-art");
-const focusTitle = byId("focus-title");
-const focusContext = byId("focus-context");
 const statusLabel = byId("status-label");
 const footerShortcut = byId("footer-shortcut");
 
@@ -505,6 +513,7 @@ const summary = [1, 2].map((index) => ({ label: byId(`summary-label-${index}`), 
 const beginButton = byId("begin-button");
 const setupNote = byId("setup-note");
 const fullScreenCheckbox = byId("opens-full-screen");
+const landscapeCheckbox = byId("starts-in-landscape");
 const countdownBarSetting = byId("countdown-bar-setting");
 const countdownBarCheckbox = byId("shows-countdown-bar");
 
@@ -558,7 +567,7 @@ const cards = STAGES.map((stage) => {
   const text = make("div", "stage-card-text");
   text.append(title, context);
   card.append(frame, text);
-  orbit.insertBefore(card, orbitChakra);
+  orbit.append(card);
   return card;
 });
 
@@ -594,6 +603,13 @@ function preloadArtwork() {
     if (!full.getAttribute("src")) full.setAttribute("src", full.dataset.src);
   }
 }
+
+// A scalloped seal, like the app's "checkmark.seal" symbol.
+byId("seal-outline").setAttribute("d", `${Array.from({ length: 121 }, (_, index) => {
+  const angle = (index / 120) * 2 * Math.PI;
+  const radius = 16 + 1.3 * Math.cos(angle * 12);
+  return `${index ? "L" : "M"}${(20 + radius * Math.cos(angle)).toFixed(2)} ${(20 + radius * Math.sin(angle)).toFixed(2)}`;
+}).join("")}Z`);
 
 // MARK: The halves of a practice screen (StepZones.swift)
 
@@ -643,28 +659,23 @@ function layoutOrbit() {
   const width = orbit.clientWidth;
   const height = orbit.clientHeight;
   if (!width || !height) return;
-  const cardWidth = Math.min(202, Math.max(102, Math.min(width * 0.225, height * 0.275)));
+  const cardWidth = Math.min(202, Math.max(96, Math.min(width * 0.225, height * 0.275)));
   const cardHeight = cardWidth * 0.565 + 61;
   const radiusX = Math.max(60, (width - cardWidth - 22) / (2 * SIN_72));
   const radiusY = Math.max(60, (height - cardHeight - 16) / (1 + COS_36));
   const centerY = (height + radiusY * (1 - COS_36)) / 2;
-  // The lower cards sit to either side of the center; that open space holds a larger focus image.
-  const extraFocusHeight = 20;
-  const focusHeight = Math.max(126, radiusY * (1 + COS_36) - cardHeight - 30) + extraFocusHeight;
-  let focusWidth = Math.min(width * 0.44, 420);
-  const focusCenterY = height / 2 + extraFocusHeight / 2;
 
   orbit.style.setProperty("--card-image-height", `${cardWidth * 0.565}px`);
-  const cardRects = cards.map((card, index) => {
+  const places = cards.map((card, index) => {
     const angle = (index * 2 * Math.PI) / 5 - Math.PI / 2;
-    const left = width / 2 + Math.cos(angle) * radiusX - cardWidth / 2;
-    const top = centerY + Math.sin(angle) * radiusY - cardHeight / 2;
-    card.style.left = `${left}px`;
-    card.style.top = `${top}px`;
+    const x = Math.cos(angle) * radiusX;
+    const y = Math.sin(angle) * radiusY;
+    card.style.left = `${width / 2 + x - cardWidth / 2}px`;
+    card.style.top = `${centerY + y - cardHeight / 2}px`;
     card.style.width = `${cardWidth}px`;
     card.style.height = `${cardHeight}px`;
     card.classList.toggle("is-small", cardWidth < 145);
-    return { left, top, right: left + cardWidth, bottom: top + cardHeight };
+    return { x: Math.max(0, Math.abs(x) - cardWidth / 2), y };
   });
 
   chevrons.forEach((chevron, index) => {
@@ -681,32 +692,16 @@ function layoutOrbit() {
     ellipse.setAttribute("ry", radiusY + extra);
   }
 
-  // Phones and small windows leave no room for the focus between the cards.
-  const focus = {
-    left: (width - focusWidth) / 2,
-    right: (width + focusWidth) / 2,
-    top: focusCenterY - focusHeight / 2,
-    bottom: focusCenterY + focusHeight / 2,
-  };
-  const crowded = cardRects.some((card) =>
-    Math.min(card.right, focus.right) - Math.max(card.left, focus.left) > 12
-    && Math.min(card.bottom, focus.bottom) - Math.max(card.top, focus.top) > 12);
-  orbit.classList.toggle("is-crowded", crowded);
-  // On larger phones it only just fits: a little narrower, it stays clear of the cards at either side.
-  if (!crowded) focusWidth = Math.min(focusWidth, width - 2 * cardWidth - 38);
-
-  const chakraSize = Math.max(56, Math.min(120, Math.min(radiusX, radiusY) * 0.62));
+  // The chakra in the middle, as far from the first card as from the two at the foot of the circle, with a fifth
+  // of the room to the nearest card left around it.
+  const above = radiusY - cardHeight / 2;
+  const below = places[2].y - cardHeight / 2;
+  const chakraY = (places[2].x ** 2 + below ** 2 - above ** 2) / (2 * (above + below));
+  const clear = Math.min(...places.map(({ x, y }) => Math.hypot(x, Math.max(0, Math.abs(y - chakraY) - cardHeight / 2))));
+  const chakraSize = Math.min(300, clear * 1.6);
   orbitChakra.style.setProperty("--chakra-size", `${chakraSize}px`);
   orbitChakra.style.left = `${width / 2 - chakraSize / 2}px`;
-  orbitChakra.style.top = `${centerY - chakraSize / 2}px`;
-
-  orbitFocus.style.left = `${(width - focusWidth) / 2}px`;
-  orbitFocus.style.top = `${focusCenterY - focusHeight / 2}px`;
-  orbitFocus.style.width = `${focusWidth}px`;
-  orbitFocus.style.height = `${focusHeight}px`;
-  const compact = focusHeight < 240;
-  orbitFocus.classList.toggle("is-compact", compact);
-  orbitFocus.style.setProperty("--focus-image-height", `${Math.max(65, focusHeight - (compact ? 92 : 113))}px`);
+  orbitChakra.style.top = `${centerY + chakraY - chakraSize / 2}px`;
 }
 
 // MARK: Rendering
@@ -818,13 +813,6 @@ function renderOverview() {
   }
   if (ready) {
     cards.forEach((card, index) => card.classList.toggle("is-active", index === engine.stageIndex));
-    const stage = engine.currentStage;
-    setText(focusEyebrow, `Form ${pad2(stage.id)} / 05`);
-    const art = `art/form-${stage.id}-small.jpg`;
-    if (focusArt.getAttribute("src") !== art) focusArt.setAttribute("src", art);
-    focusArt.alt = stageLabel(stage);
-    setText(focusTitle, stage.title);
-    setText(focusContext, stage.context || " ");
     setShortcut("Space", "Next step during practice");
     renderSetup();
     renderToday();
@@ -842,7 +830,7 @@ function renderOverview() {
     setText(byId("step-summary-note"), "The time practiced in each step, with each cycle's total and its average per step. "
       + (engine.configuration.isTimed ? "Pauses with a step count; the cards and time away don't."
         : "Paused time, the cards, and time away don't count."));
-    setShortcut("Return", "Practice again");
+    setShortcut("Return", "Back to home screen");
     renderTimeSummary();
     renderSummaryTables();
   }
@@ -1256,6 +1244,7 @@ function renderMonth() {
   const shown = CivilDate.fromDayNumber(first);
   const length = CivilDate.daysInMonth(shown.month, shown.year);
   const leading = (CivilDate.weekday(first) - PracticeInsights.firstWeekday + 7) % 7;
+  const weeks = Math.ceil((leading + length) / 7);
   const earliest = CivilDate.fromDayNumber(insights.firstDay ?? today);
   const selected = journeyState.selected;
   setText(calendarMonth, `${HistoryText.months[shown.month - 1]} ${shown.year}`);
@@ -1265,6 +1254,7 @@ function renderMonth() {
     const offset = index - leading;
     const inMonth = offset >= 0 && offset < length;
     cell.classList.toggle("is-blank", !inMonth);
+    cell.classList.toggle("is-spare", index >= weeks * 7);
     cell.tabIndex = inMonth ? 0 : -1;
     cell.setAttribute("aria-hidden", String(!inMonth));
     if (!inMonth) return;
@@ -1766,8 +1756,8 @@ function renderSetup() {
     setText(summary[index].value, value || "—");
   });
   beginButton.disabled = chosen == null;
-  // On the phone, the volume key and a swipe do what Space does.
-  const onward = androidApp ? "Volume up or a swipe to the left" : "Space";
+  // On the phone, a tap on the right and the volume key do what Space does.
+  const onward = androidApp ? "A tap on the right or volume up" : "Space";
   let note = `This time is shared equally by every step. ${onward} moves to the next step early.`;
   if (perStep) note = `Each step gets this full time. ${onward} moves to the next step early.`;
   if (freestyle) note = `No timer: stay with each step as long as you like. ${onward} moves to the next step.`;
@@ -2041,6 +2031,12 @@ fullScreenCheckbox.addEventListener("change", () => {
   storage.write("opensInFullScreen", String(model.opensInFullScreen));
 });
 
+landscapeCheckbox.addEventListener("change", () => {
+  model.startsInLandscape = landscapeCheckbox.checked;
+  storage.write("startsInLandscape", String(model.startsInLandscape));
+  updateAndroidPractice();
+});
+
 countdownBarCheckbox.addEventListener("change", () => {
   model.showsCountdownBar = countdownBarCheckbox.checked;
   storage.write("showsCountdownBar", String(model.showsCountdownBar));
@@ -2067,7 +2063,7 @@ document.addEventListener("click", (event) => {
     case "end-between-cycles": endBetweenCycles(); break;
     case "cancel-confirmation": cancelConfirmation(); break;
     case "confirm": confirm(); break;
-    case "practice-again": practiceAgain(); break;
+    case "home": backToHome(); break;
     case "fullscreen": isFullScreen() ? exitFullScreen() : enterFullScreen(); break;
     case "journey": showJourney(); break;
     case "add-practice": openManualPractice(); break;
@@ -2188,7 +2184,7 @@ document.addEventListener("keydown", (event) => {
     if (isControl(target) || event.repeat) return;
     if (engine.phase === "ready") { event.preventDefault(); begin(); }
     else if (engine.phase === "paused") { event.preventDefault(); resume(); }
-    else if (engine.phase === "complete") { event.preventDefault(); practiceAgain(); }
+    else if (engine.phase === "complete") { event.preventDefault(); backToHome(); }
     return;
   }
 
@@ -2302,11 +2298,35 @@ if (androidApp) {
   /// How far a finger travels across the screen, mostly sideways, for a swipe; less is a tap or nothing.
   const SWIPE = 56;
   const TAP = 12;
+  /// The sides that step, as shares of the screen's width. The middle, which only hides the text, is the widest.
+  const SIDE = 0.3;
+  /// A finger wrapped around the phone's edge is not a tap, and one that just misses a button is not a step:
+  /// Android may give that tap to the button.
+  const EDGE = 10;
+  const NEAR_BUTTON = 18;
   let touch = null;
 
+  const isNearButton = (view, x, y) => [...view.querySelectorAll("button:not(.step-zone)")].some((button) => {
+    const box = button.closest("[inert]") ? null : button.getBoundingClientRect();
+    return box?.width > 0 && x > box.left - NEAR_BUTTON && x < box.right + NEAR_BUTTON
+      && y > box.top - NEAR_BUTTON && y < box.bottom + NEAR_BUTTON;
+  });
+
+  const goOn = () => { if (engine.phase === "running" || engine.phase === "paused") nextStage(); };
+  const goBack = () => { if (engine.phase === "running") previousStage(); };
+
+  /// A tap on the right moves on and one on the left goes back, as a click on either half does on the web. In the
+  /// middle of a step it shows or hides the text and controls, as S does.
+  function tapped(view, x, y) {
+    const width = window.innerWidth;
+    if (x < EDGE || x > width - EDGE || isNearButton(view, x, y)) return;
+    if (x >= width * (1 - SIDE)) goOn();
+    else if (x <= width * SIDE) goBack();
+    else togglePracticeUI();
+  }
+
   // A swipe to the left moves on, as Space does, and from a pause resumes and moves on; a swipe to the right
-  // goes back a step, as ⌘Z does. A tap in the middle of a step shows or hides its text and controls, as S
-  // does; the sides take no taps, so holding the phone by its edges never changes anything.
+  // goes back a step, as ⌘Z does. Whatever is neither a swipe nor a short, still tap changes nothing.
   for (const view of [views.card, views.dial, views.stage]) {
     view.addEventListener("pointerdown", (event) => {
       const control = event.target.closest("button:not(.step-zone), a, input, select, summary, [data-cycle-end]");
@@ -2314,7 +2334,8 @@ if (androidApp) {
         touch = null;
         return;
       }
-      touch = { id: event.pointerId, x: event.clientX, y: event.clientY, at: now(), transition: engine.transitionCount };
+      // Timed by the touch itself, so a page busy for a moment doesn't make a quick tap look like a long press.
+      touch = { id: event.pointerId, x: event.clientX, y: event.clientY, at: eventTime(event), transition: engine.transitionCount };
     });
     view.addEventListener("pointercancel", () => { touch = null; });
     view.addEventListener("pointerup", (event) => {
@@ -2327,12 +2348,10 @@ if (androidApp) {
       const dx = event.clientX - start.x;
       const dy = event.clientY - start.y;
       if (Math.abs(dx) >= SWIPE && Math.abs(dx) > 1.5 * Math.abs(dy)) {
-        if (dx < 0 && (engine.phase === "running" || engine.phase === "paused")) nextStage();
-        else if (dx > 0 && engine.phase === "running") previousStage();
-        return;
+        if (dx < 0) goOn(); else goBack();
+      } else if (Math.hypot(dx, dy) < TAP && eventTime(event) - start.at < 0.6) {
+        tapped(view, start.x, start.y);
       }
-      const middle = Math.abs(event.clientX - window.innerWidth / 2) <= window.innerWidth * 0.3;
-      if (Math.hypot(dx, dy) < TAP && now() - start.at < 0.6 && middle) togglePracticeUI();
     });
   }
 
@@ -2374,6 +2393,11 @@ if (androidApp) {
   };
   window.androidInsets(JSON.parse(androidApp.insets()));
 
+  // The band behind the status bar's icons shows only once something has scrolled beneath them.
+  views.overview.addEventListener("scroll", () => {
+    views.overview.classList.toggle("is-scrolled", views.overview.scrollTop > 4);
+  }, { passive: true });
+
   window.androidBackupSaved = (result) => {
     const backup = androidBackup;
     androidBackup = null;
@@ -2402,6 +2426,7 @@ if (androidApp) {
 
 if (!fullScreenSupported) document.documentElement.classList.add("no-fullscreen");
 fullScreenCheckbox.checked = model.opensInFullScreen;
+landscapeCheckbox.checked = model.startsInLandscape;
 countdownBarCheckbox.checked = model.showsCountdownBar;
 engine.setPresent(inFront(), now());
 byId("confirm-hint").textContent = androidApp ? "Back to keep practicing"
@@ -2409,6 +2434,10 @@ byId("confirm-hint").textContent = androidApp ? "Back to keep practicing"
 if (!androidApp) byId("previous-key").textContent = isMac ? "⌘Z" : "Ctrl+Z";
 syncInputs();
 render();
+updateAndroidPractice();
+layoutOrbit();
+fitFirstScreen();
+app.classList.remove("is-starting");
 new ResizeObserver(() => layoutOrbit()).observe(orbit);
 new ResizeObserver(fitFirstScreen).observe(views.overview);
 new ResizeObserver(fitCalendarCells).observe(byId("calendar-days"));

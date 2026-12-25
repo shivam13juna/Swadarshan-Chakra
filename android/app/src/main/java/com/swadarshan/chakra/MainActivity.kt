@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.net.Uri
@@ -56,8 +57,8 @@ import java.io.IOException
 /**
  * The practice on Android: the website's own pages, bundled with the app and shown full screen.
  * The page asks for what a browser can't give it through [Bridge]: the screen kept on, the volume keys,
- * the system bars hidden during a practice, backup files saved where the practitioner chooses, and the
- * phone's own Google accounts to sign in with. The activity tells the page about the Back button, the
+ * the system bars hidden during a practice, the screen turned sideways for it, backup files saved where the
+ * practitioner chooses, and the phone's own Google accounts to sign in with. The activity tells the page about the Back button, the
  * volume keys, the screen's insets, and leaving the app.
  * See android.md.
  */
@@ -231,6 +232,19 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Which way up the screen is. "Start sessions in landscape" has it sideways for the practice, whichever of the
+     * two ways the phone is held, and upright after it. Both hold whether the phone's auto-rotate is on or off.
+     */
+    private fun setOrientation(orientation: String) {
+        requestedOrientation = when (orientation) {
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            // As the phone is held, if it turns by itself.
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    /**
      * Google's sign-in page doesn't open inside an app, so the phone's own account picker does. The page gets
      * Google's token for the account chosen there, or why there is none, and signs in to Firebase with it.
      */
@@ -281,6 +295,10 @@ class MainActivity : ComponentActivity() {
     private inner class Bridge {
         @JavascriptInterface
         fun setPracticing(active: Boolean) = runOnUiThread { this@MainActivity.setPracticing(active) }
+
+        /** "landscape", "portrait", or "any". */
+        @JavascriptInterface
+        fun setOrientation(orientation: String) = runOnUiThread { this@MainActivity.setOrientation(orientation) }
 
         @JavascriptInterface
         fun insets(): String = this@MainActivity.insets

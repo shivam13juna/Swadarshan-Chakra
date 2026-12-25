@@ -812,7 +812,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     "So do its running totals, its year, its steps over time, and its parts of the day")
         try require(first.map { [$0.id] } == probe.history.records(on: probe.insights.today).map(\.id)
                     && probe.finishedPracticeID == first?.id, "Completion lists it among today's practices, marked as this one")
-        probe.practiceAgain()
+        probe.backToHome()
         practice(cycles: 2)
         spinCycle()
         probe.request(.end)
@@ -971,7 +971,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         && ending.finishedPracticeID == record?.id
                         && PracticeStore.file(at: endingFile).initial == ending.history,
                         "\(mode): early completion is saved once and reloads with the original plan")
-            ending.practiceAgain()
+            ending.backToHome()
             ending.begin()
             try require(ending.engine.endingAfterCycle == nil, "\(mode): a new practice clears the scheduled end")
             ending.nextStage()
@@ -1018,7 +1018,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         && open.history.records.map { [$0.cycles, $0.planned] } == [[2, 2]] && open.history.records[0].completed
                         && open.finishedPracticeID == open.history.records[0].id && PracticeStore.file(at: openFile).initial == open.history,
                         "\(mode): End now, on the card that opens another cycle, finishes with the two completed")
-            open.practiceAgain()
+            open.backToHome()
             open.begin()
             for _ in 0..<13 { open.nextStage() }
             open.endAfterCurrentCycle()
@@ -1073,6 +1073,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
             return SessionModel.now - start
+        }
+        // On setup, the header's chakra turns once a minute and the one in the circle, the larger, four times.
+        func chakras(in view: NSView) -> [TurningImageView] {
+            view.subviews.reduce((view as? TurningImageView).map { [$0] } ?? []) { $0 + chakras(in: $1) }
+        }
+        if let host = screens.contentView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            try await Task.sleep(nanoseconds: 500_000_000)
+            let views = chakras(in: host).sorted { $0.bounds.width < $1.bounds.width }
+            let firstTime = SessionModel.now, first = views.map(\.shownTurn)
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            let seconds = SessionModel.now - firstTime
+            let speeds = zip(first, views.map(\.shownTurn)).map { from, to in from.flatMap { from in to.map { ($0 - from) / seconds } } ?? 0 }
+            guard speeds.count == 2, abs(speeds[0] - 6) < 0.6, abs(speeds[1] - 24) < 2.4 else {
+                throw failure(9, "Setup's chakras did not turn at 6 and 24 degrees a second (\(speeds))")
+            }
+            probe.windowVisible = false
+            try await Task.sleep(nanoseconds: 200_000_000)
+            guard views.allSatisfy({ $0.shownTurn == nil }) else { throw failure(9, "Setup's chakras turn out of sight") }
+            probe.windowVisible = true
+            print("PASS Setup's two chakras turn clockwise, once a minute and once every fifteen seconds, only while in sight")
         }
         probe.cyclesText = "1"
         probe.minutesText = "0"
@@ -1290,7 +1310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try await awaitWindowed()
                 try require(model.engine.phase == .complete && window?.frame == windowedFrame,
                             "Finishing a full-screen session restores the original window and shows completion")
-                model.practiceAgain()
+                model.backToHome()
                 model.cyclesText = "3"
                 model.begin()
                 try await awaitFullScreen()
@@ -1299,7 +1319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try await awaitWindowed()
                 try require(model.engine.phase == .complete && model.engine.completedCycles == 1,
                             "End after this cycle returns to the original window")
-                model.practiceAgain()
+                model.backToHome()
                 model.begin()
                 try await awaitFullScreen()
                 model.request(.end)
@@ -1307,7 +1327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try await awaitWindowed()
                 try require(model.engine.phase == .ready,
                             "End now returns to the original window")
-                model.practiceAgain()
+                model.backToHome()
                 model.cyclesText = "1"
                 window?.toggleFullScreen(nil)
                 try await awaitFullScreen()
@@ -1316,7 +1336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try await settle(400)
                 try require(model.engine.phase == .complete && window?.styleMask.contains(.fullScreen) == true,
                             "A session begun from an already-fullscreen window preserves that mode")
-                model.practiceAgain()
+                model.backToHome()
                 window?.toggleFullScreen(nil)
                 try await awaitWindowed()
 
@@ -1366,7 +1386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try require(model.engine.configuration.secondsPerStage == 60 && model.engine.configuration.plannedSeconds == 300,
                             "One minute per step produces a five-minute cycle")
                 model.pause()
-                model.practiceAgain()
+                model.backToHome()
                 try await awaitWindowed()
                 model.cyclesText = "3"
                 model.setTimingMode(.total)
@@ -1378,7 +1398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try require(model.engine.configuration.secondsPerStage == 40 && model.engine.configuration.plannedSeconds == 600,
                             "Ten minutes for three cycles gives each step 40 seconds")
                 model.pause()
-                model.practiceAgain()
+                model.backToHome()
                 try await awaitWindowed()
                 model.setTimingMode(.perStep)
                 try require(model.minutesText == "0" && model.secondsText == "40", "Switching back shows 40 seconds per step")
@@ -1388,7 +1408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try require(model.engine.phase == .running && !model.engine.configuration.isTimed,
                             "Freestyle begins a practice with no timer")
                 model.pause()
-                model.practiceAgain()
+                model.backToHome()
                 try await awaitWindowed()
                 model.setTimingMode(.perStep)
                 try require(model.minutesText == "0" && model.secondsText == "40",
@@ -1520,8 +1540,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 key(6, "z", modifiers: .command)
                 try await settle()
                 try require(model.engine.phase == .complete, "⌘Z leaves a finished practice finished")
-                model.practiceAgain()
-                try require(model.engine.phase == .ready, "Practice Again returns to setup")
+                model.backToHome()
+                try require(model.engine.phase == .ready, "Back to home screen returns to setup")
                 window?.toggleFullScreen(nil)
                 try await awaitFullScreen()
                 hideMeditation()
