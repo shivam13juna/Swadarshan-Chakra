@@ -1169,8 +1169,14 @@ body:has(dialog[open]) :is(.brand-mark, .orbit-chakra) img { animation-play-stat
   transform: scaleX(-1);
 }
 
-/* The chakra turns once around while the card is shown. */
-.cycle-chakra.is-turning { animation: chakra-turn 3s ease-in-out forwards; }
+/* The chakra turns one fifth, one form, while the card is shown. */
+.cycle-chakra.is-turning { animation: turn-one-form 3s ease-in-out forwards; }
+
+/* Mirrored first and turned clockwise, as in chakra-turn. */
+@keyframes turn-one-form {
+  from { transform: rotate(0deg) scaleX(-1); }
+  to { transform: rotate(72deg) scaleX(-1); }
+}
 
 .cycle-card-title {
   font-family: var(--serif);

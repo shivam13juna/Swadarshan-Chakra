@@ -28,8 +28,8 @@ struct CycleIntroductionView: View {
                         .frame(width: chakraSize, height: chakraSize)
                         // Mirror the artwork before rotating so the turn keeps its direction.
                         .scaleEffect(x: -1, y: 1)
-                        // The chakra turns once around while the card is shown.
-                        .rotationEffect(.degrees(turned ? 360 : 0))
+                        // The chakra turns one fifth, one form, while the card is shown.
+                        .rotationEffect(.degrees(turned ? 72 : 0))
                         .background { BrandHalo(size: chakraSize) }
                     Text("Cycle \(engine.currentCycle)")
                         .font(.system(size: compact ? 46 : 60, weight: .regular, design: .serif))

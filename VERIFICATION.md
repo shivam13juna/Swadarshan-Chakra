@@ -1,5 +1,21 @@
 # Implementation verification
 
+The cycle card's chakra turns by one form again (26 December 2026, 1.8.8/build 20).
+
+- **The cycle card's chakra** is back to a fifth of a turn, one form, in its three seconds, on the Mac, the website, and Android. 1.8.7 had made it a whole turn at the owner's request; having seen it, the owner asked for the earlier one back. The Mac's card is again line for line what it was in 1.8.6.
+- **The chakra at the centre of setup** is unchanged: it goes all the way round every fifteen seconds, which is also the card's average speed.
+
+Checks:
+
+- **`./scripts/check.sh`:** 88 Swift checks (1,729 assertions), 43 web engine checks, 27 web history checks, and 6 sync/storage tests.
+- **Browser:** 271 practice UI checks. The one that held the card to a whole turn now holds it to a fifth, clockwise, in three seconds.
+- **Packaged Mac app:** the live timer verification, 93 history checks, 15 sign-in checks, its resources, and its signature. The card's four previews were rendered.
+- **Firebase emulators:** 7 rule checks, 33 account browser checks, and the packaged app's sync.
+- **Safari's engine:** the same 45 checks as for 1.8.7, at five sizes, the card's turn among them.
+- **Android,** by real touches on a separate Android 15 emulator: the same 77 checks of a debug build and 12 of the signed release as for 1.8.7, the card's turn among the 77. The owner's emulator was not open, so this version is not installed there.
+
+Not verified: a physical phone or iPad. The practice history files were not touched.
+
 Room to breathe on phones, taps on the sides, practices in landscape, and a chakra turning at the centre of setup (25 December 2026, 1.8.7/build 19).
 
 - **Phones have their own layout,** in the Android app and on the website. The owner found the app "way too compact", with no space between the status bar and the text: phones had been given the spacing and type of the smallest computer windows. Everything now has more room and larger type, and the header stands 20 pixels clear of the status bar. **End after this cycle** and **Pause** share a row, and a calendar row with no days in it is hidden.
@@ -21,7 +37,7 @@ Checks:
   - the header with and without the account button, and the page held back until its code arrives. Both fail on the code before the fix.
 - **Packaged Mac app:** the live timer verification, which now also measures setup's two chakras, at 6 and 24 degrees a second, and stopping out of sight; 93 history checks; 15 sign-in checks.
 - **Firebase emulators:** 7 rule checks, 33 account browser checks, and the packaged app's sync.
-- **Android,** by real touches on a separate Android 15 emulator, in a debug build: 77 checks of the taps, landscape with auto-rotate on, off, and locked sideways, the phone itself turned on its side, and the look; and 12 of the signed release, through two practices in landscape (listed in android.md). Three launches were filmed. The phone's own rotation lock stays as it was, so other apps open as before.
+- **Android,** by real touches on a separate Android 15 emulator, in a debug build: 77 checks of the taps, landscape with auto-rotate on, off, and locked sideways, the phone itself turned on its side, and the look; and 12 of the signed release, through two practices in landscape (listed in android.md). Three launches were filmed: one film reached the finished page, and the other two ended on the splash screen, as the Mac was busy. The phone's own rotation lock stays as it was, so other apps open as before.
 - **Safari's engine,** at an iPhone's and an iPad's sizes, upright and on their sides, and at 320×568: 45 checks of the opening, both chakras, a practice tapped through to the end, and the way home.
 - **Native previews:** all 80 rendered, and 78 compared with 1.8.6's. 45 are identical. The others are setup, the cycle card, and the completion screen, meant to change, and what 1.8.6 itself changed after those captures were made.
 

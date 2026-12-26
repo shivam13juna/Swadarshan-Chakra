@@ -491,7 +491,7 @@ try {
 
   // The two chakras are all that moves on setup, in small steps on a phone, so that its screen rests between them.
   // Behind a panel, whose blur would otherwise be drawn again at every turn, both hold still. The one in the middle
-  // turns as the cycle card's does, and that one once around, for as long as its card is shown.
+  // turns the same way as the cycle card's, which moves on by one form, a fifth of the way round, while its card is shown.
   const chakras = async ([width, height, steps]) => {
     const p = await page(width, height); await p.call('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
     const turning = () => p.evaluate(`document.getAnimations().filter(a => a.playState === 'running').map(a => { const time = a.effect.getTiming(); return [a.effect.target.parentElement.className || a.effect.target.className, time.duration / 1000, time.iterations, getComputedStyle(a.effect.target).animationTimingFunction].join(' '); }).sort().join(' | ')`);
@@ -506,7 +506,7 @@ try {
     const turn = selector => p.evaluate(`(() => { const [a] = document.querySelector('${selector}').getAnimations(); return a && [a.effect.getTiming().duration, ...a.effect.getKeyframes().map(k => k.transform)].join(' '); })()`);
     const middle = await turn('#orbit-chakra img'); await p.begin('freestyle');
     const card = await turn('#cycle-chakra');
-    check(middle === '15000 rotate(0deg) scaleX(-1) rotate(360deg) scaleX(-1)' && card === '3000 rotate(0deg) scaleX(-1) rotate(360deg) scaleX(-1)', `chakras ${width}: the middle one turns the same way as the card's, which goes once around (${JSON.stringify([middle, card])})`);
+    check(middle === '15000 rotate(0deg) scaleX(-1) rotate(360deg) scaleX(-1)' && card === '3000 rotate(0deg) scaleX(-1) rotate(72deg) scaleX(-1)', `chakras ${width}: the middle one turns the same way as the card's, which moves on by one form (${JSON.stringify([middle, card])})`);
     await p.close();
   };
 

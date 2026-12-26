@@ -134,7 +134,7 @@ After three seconds the step begins on its own. Press <kbd>Space</kbd>, or click
 
 ![The card that opens the second cycle: the gold chakra above the words "Cycle 2"](docs/screenshots/cycle-card.jpg)
 
-Each cycle opens with a short card: the gold chakra, which turns at the centre of the setup screen too, goes once around in its soft golden aura above *Cycle 1*, *Cycle 2*, and so on. After three seconds it gives way to step 1's card, and then the first step begins. Neither card is counted as practice time, and every step still gets its full time. <kbd>Space</kbd> or a click on the right half of either card begins the step at once; <kbd>⌘</kbd> <kbd>Z</kbd> or the left half goes back to the last step of the cycle before.
+Each cycle opens with a short card: the gold chakra from the centre of the setup screen moves round by one form in its soft golden aura, above *Cycle 1*, *Cycle 2*, and so on. After three seconds it gives way to step 1's card, and then the first step begins. Neither card is counted as practice time, and every step still gets its full time. <kbd>Space</kbd> or a click on the right half of either card begins the step at once; <kbd>⌘</kbd> <kbd>Z</kbd> or the left half goes back to the last step of the cycle before.
 
 With freestyle cycles, this is the moment to decide on one more. **End now**, in the bottom-right corner of either card, finishes the practice there, with every cycle you've completed.
 
