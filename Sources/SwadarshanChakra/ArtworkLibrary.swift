@@ -29,7 +29,7 @@ final class ArtworkLibrary {
             decoded[stage.id] = try Self.decode(stage.fileName, in: "Artwork")
         }
         images = decoded
-        dialFace = try Self.decode("yuga_chakra_v2.png", in: "Dial")
+        dialFace = try Self.decode("yuga_chakra_v3.png", in: "Dial")
         dialHand = try Self.decode("white_clock_hand.png", in: "Dial")
     }
 

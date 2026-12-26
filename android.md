@@ -20,9 +20,10 @@ The owner asked for these on 23 December 2026, and for the taps on the sides on 
 | Tap the left side, or swipe right | The step before, as ⌘Z, with the same letting-go of time. Nothing while paused or on the first step. |
 | Volume + / Volume − | Next / previous step, exactly as the taps and swipes. Held keys move once. The volume itself never changes during a practice. Outside one, the keys work as usual. |
 | Tap the middle of a step | Shows or hides its text and controls, as S. Cards keep their chakra, dial, and cycle number, and take no tap there. |
+| Redo this session, once a practice has finished | Begins another at once with the same cycles and time, sideways again if **Start sessions in landscape** is ticked. |
 | Back (button or gesture) | Pauses, and again resumes, as Esc. It cancels a restart/end question and closes the Add practice form. On setup or completion the app goes into the background. |
 
-Each side is 30% of the screen's width and the middle 40%, upright or sideways. Going back lets go of a step's time, so what isn't clearly a tap on a side does nothing:
+Since 1.8.9 the website takes the same taps on a touch screen, from the same code; the swipes stay the app's, because in a browser a swipe may lead back to the last page. Each side is 30% of the screen's width and the middle 40%, upright or sideways. Going back lets go of a step's time, so what isn't clearly a tap on a side does nothing:
 
 - A tap is under 0.6 seconds, by the touch's own clock, and moves less than 12 CSS pixels. A thumb resting on the screen isn't one.
 - The outermost 10 pixels take none: that is where fingers wrap around the phone.
@@ -157,5 +158,10 @@ For taps on the sides, landscape, and the new layout (1.8.7), on the same kind o
 - **Opening the app,** filmed: from the splash screen straight to the finished page, with only the account button joining it.
 - **Signed release build: 12 checks** of two practices in landscape, with auto-rotate off and on, read through the accessibility tree: the setting, the turn and the turn back, taps, volume keys, Back, and the way home.
 - **The phone's own rotation lock,** with auto-rotate off, stays as it was through a landscape practice, after it, and when the app is stopped halfway, so other apps open as before.
+
+For the new cycle of ages, the redo, and the taps now shared with the website (1.8.9), on the same emulator:
+
+- **Debug build: 90 checks,** the 77 above and 13 new: a middle tap left and right of the centre on the first step; the new dial's picture and size; and **Redo this session** with auto-rotate off, unlocked and locked sideways, which turns the screen again, completes, turns it back, and keeps both practices.
+- **Signed release build: 15 checks,** the 12 above and 3 of the redo.
 
 Not yet verified: a physical phone, Android 8 to 14 for sign-in, 3-button navigation, TalkBack, a foldable, and process death mid-practice.

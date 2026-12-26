@@ -191,9 +191,18 @@ final class SessionModel: NSObject, ObservableObject {
     }
 
     func begin() {
+        if let configuration { start(configuration) }
+    }
+
+    /// From a finished practice straight into another with the same cycles and time, without setup in between.
+    func redo() {
+        if engine.phase == .complete { start(engine.configuration) }
+    }
+
+    private func start(_ configuration: SessionConfiguration) {
         if hasUnsavedHistory { persistAutomaticHistory() }
         guard !hasUnsavedHistory, !addingPractice, accountController?.busy != true,
-              accountController?.showing != true, let configuration else { return }
+              accountController?.showing != true else { return }
         // Freestyle saves the fields too, for when a timer or a number of cycles is chosen again.
         if let enteredTime, enteredTime != configuration { SessionPreferences.save(enteredTime, to: defaults) }
         SessionPreferences.save(configuration, to: defaults)

@@ -24,8 +24,9 @@ struct DialCardView: View {
             ZStack {
                 MeditationBackground()
 
+                // Three quarters of the window's shorter side, however large the screen.
                 YugaDial(face: artwork.dialFace, hand: artwork.dialHand, angle: turned ? to : from,
-                         side: min(780, max(330, min(size.width, size.height) * 0.72)))
+                         side: min(size.width, size.height) * 0.75)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Step \(engine.stageIndex + 1) of 5. On the cycle of ages, the hand \(from == to ? "points" : "turns") to \(YugaDial.places[engine.stageIndex]).")
                     .accessibilityIdentifier("dial-card")

@@ -107,7 +107,8 @@ Each step fills your screen, as in [the five steps](#the-five-steps) above.
 - A thin white bar along the bottom edge shows how much of the step's time is left, unless you've turned it off. It is full as the step begins, empties as the time runs out, and holds still while paused.
 - When a step's time is up, the next one begins by itself, after [a short card](#3-before-each-step) showing where it stands in the cycle of ages. Ready sooner? Press <kbd>Space</kbd>, or click anywhere on the right half of the screen. In freestyle there is no countdown and no bar: each step waits for your <kbd>Space</kbd> or click.
 - Moved on too soon? Press <kbd>⌘</kbd> <kbd>Z</kbd>, or click anywhere on the left half of the screen, to go back to the step before, even from the card that follows it. That step begins again at once with its full time, and only this new sitting counts: what it had before is let go, and so is any time on the step you left, which starts afresh when you reach it again. Going back from a cycle's first step returns to the last step of the cycle before, which is then no longer complete. The first step of a practice has nothing before it, and a finished practice stays finished.
-- Nothing marks the two halves, so the picture stays as it is. The cards before each step and each cycle work the same way. On the web, <kbd>Ctrl</kbd> <kbd>Z</kbd> goes back off Apple devices; on an iPad, tap either half.
+- Nothing marks the two halves, so the picture stays as it is. The cards before each step and each cycle work the same way. On the web, <kbd>Ctrl</kbd> <kbd>Z</kbd> goes back off Apple devices.
+- **On a touch screen**, such as an iPad's or a phone's in the browser, tap the right side for the next step and the left side to go back. Tap the middle of a step to hide its text and buttons, as <kbd>S</kbd> does, and again to bring them back.
 - <kbd>Esc</kbd> pauses, and <kbd>Esc</kbd> again carries on. In timed modes the countdown waits, but time paused with the step still counts as practice, so you can give it longer. In freestyle, paused time never counts. From the pause, <kbd>Space</kbd> or a click on the right half carries on and moves to the next step at once. You can also restart or end the practice there; the pause screen shows the keys for those.
 - Choose **End after this cycle** on a step, its opening card, or the pause screen to finish the current cycle and stop before another begins. For example, during cycle 2 of 3, it finishes cycle 2 and shows the completion summary. From a pause it resumes the same step with its remaining time. **Ending after cycle 2** stays visible, with **Cancel** to continue the original plan. Step durations stay the same in both timed modes; freestyle still waits for you to move through the five steps. Going back into an earlier cycle keeps the originally chosen ending cycle. With freestyle cycles, this is how a practice ends: press it in the cycle you'd like to be the last. One practice holds up to 108 cycles, so the 108th is always its last, and says so as it begins.
 - **End now**, on the pause screen, asks before stopping immediately. The unfinished cycle and **all** its practice time are discarded; completed cycles remain saved. If the first cycle is unfinished, nothing is saved. Restarting, closing, and quitting follow the same rule. Freestyle cycles have an **End now** [between cycles](#4-a-moment-between-cycles) too, which has nothing to discard.
@@ -120,7 +121,7 @@ Each step fills your screen, as in [the five steps](#the-five-steps) above.
 
 ![The card between the first and second steps: the cycle of ages, its white hand turned to Sat Yuga](docs/screenshots/between-steps.jpg)
 
-Every step opens with a short card showing the cycle of ages, with a white hand fixed at the swastika's centre. The hand shows where the step stands in the cycle. Between steps it turns clockwise like a clock's, from where the step you've finished stands to where the next one does:
+Every step opens with a short card showing the cycle of ages, three quarters as high as the screen, with a white hand fixed at the swastika's centre. The hand shows where the step stands in the cycle. Between steps it turns clockwise like a clock's, from where the step you've finished stands to where the next one does:
 
 - Before step 1, **बीज रूप**: the hand stands at the top, where the Confluence Age meets Sat Yuga. It doesn't turn; this card follows the cycle's own card.
 - Before step 2, **विश्व महाराजन**: from the top to Sat Yuga.
@@ -155,7 +156,7 @@ The screen ends at its footer. Scroll down for **Step by step**, which breaks th
 
 Further down, [your practice history](#your-journey) already includes this session. Scroll down or choose **View history** to see it.
 
-**Back to home screen**, or <kbd>Return</kbd>, takes you to setup, ready for another practice.
+**Back to home screen**, or <kbd>Return</kbd>, takes you to setup, ready for another practice. **Redo this session**, or <kbd>⌘</kbd> <kbd>R</kbd> (<kbd>R</kbd> on the web), skips setup: another practice begins at once with the same cycles and time. If you ended this one early, you get the whole of it again.
 
 ## Your journey
 
@@ -221,6 +222,7 @@ The Android app is the same practice made for a phone, with the pictures on boar
 | <kbd>⌘</kbd> <kbd>J</kbd> | Down to your journey |
 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> / <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> | Export / Import a backup |
 | <kbd>⌘</kbd> <kbd>R</kbd> / <kbd>⌘</kbd> <kbd>E</kbd> | Restart / End now, while paused (asks first) |
+| <kbd>⌘</kbd> <kbd>R</kbd> | Redo this session, once it has finished |
 | <kbd>⌘</kbd> <kbd>Return</kbd> | Confirm restart, end, or quit |
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>F</kbd> | Enter or leave full screen |
 | <kbd>⌘</kbd> <kbd>M</kbd> | Minimize, in a window |
@@ -294,7 +296,7 @@ Google sign-in, Mac/web history synchronization, and their validation are docume
 | `Tests/web` | Node checks for the web version's engine |
 | `docs` | The screenshots and icon this README uses |
 | `5_pictures` | The five original pictures. The bundled copies must match them byte for byte, and `Stage.swift` maps each to its form |
-| `dial_pictures` | The original cycle of ages (`yuga_chakra_v2.png`) and its hour hand (`white_clock_hand.png`), for the cards before steps. The bundled copies must match them byte for byte; `YugaDial.swift` records where the swastika's centre and the hand's base lie |
+| `dial_pictures` | The original cycle of ages (`yuga_chakra_v3.png`; `yuga_chakra_v2.png` is the one before it) and its hour hand (`white_clock_hand.png`), for the cards before steps. The bundled copies must match them byte for byte; `YugaDial.swift` records where the swastika's centre and the hand's base lie |
 | `scripts` | Build, check, icon, and artwork-verification scripts |
 
 [VERIFICATION.md](VERIFICATION.md) records what has been verified and how; [prd_v2.md](prd_v2.md) is the product specification.

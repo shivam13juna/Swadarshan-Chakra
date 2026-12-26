@@ -25,7 +25,7 @@ if not icon.is_file() or not bundled_icon.is_file() or icon.read_bytes() != bund
 print("Brand icon → icon.png: original verified")
 
 # The cycle-of-ages dial and its hour hand, supplied in dial_pictures like the five in 5_pictures.
-dial_names = ["yuga_chakra_v2.png", "white_clock_hand.png"]
+dial_names = ["yuga_chakra_v3.png", "white_clock_hand.png"]
 dial = root / "Sources/SwadarshanChakra/Resources/Dial"
 if sorted(p.name for p in dial.iterdir() if not p.name.startswith(".")) != sorted(dial_names):
     raise SystemExit("Dial must contain exactly the supplied yuga chakra and clock hand.")

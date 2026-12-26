@@ -20,6 +20,8 @@ const now = () => performance.now() / 1000;
 const pad2 = (value) => String(value).padStart(2, "0");
 const byId = (id) => document.getElementById(id);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+/// Worked by touch, with no keyboard or mouse of its own, as an iPad or a phone is.
+const touchScreen = window.matchMedia("(hover: none) and (pointer: coarse)");
 const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.userAgentData?.platform || navigator.platform || "");
 /// The Android app's activity, when the page runs inside it (android/…/MainActivity.kt). It keeps the
 /// screen on, turns the volume keys into steps, and hides the system bars while a practice is under way.
@@ -252,9 +254,16 @@ function setFreestyleCycles(freestyle) {
 // MARK: Actions
 
 function begin() {
-  if (accountBusy || pendingHistorySaves.size || byId("account-dialog").open) return;
-  const chosen = configuration();
-  if (!chosen || engine.phase !== "ready") return;
+  if (engine.phase === "ready") start(configuration());
+}
+
+/// From a finished practice straight into another with the same cycles and time, without setup in between.
+function redo() {
+  if (engine.phase === "complete") start(engine.configuration);
+}
+
+function start(chosen) {
+  if (!chosen || accountBusy || pendingHistorySaves.size || byId("account-dialog").open) return;
   // Freestyle saves the fields too, for when a timer or a number of cycles is chosen again.
   const time = chosen.isTimed && !chosen.isOpenEnded ? null : enteredTime();
   if (time) savePreferences(time, storage.write);
@@ -614,17 +623,18 @@ byId("seal-outline").setAttribute("d", `${Array.from({ length: 121 }, (_, index)
 // MARK: The halves of a practice screen (StepZones.swift)
 
 /// Each practice screen's two halves, beneath its controls: a click anywhere on the right half moves on,
-/// as Space does, and on the left half it goes back a step, as ⌘Z does. Nothing marks them.
+/// as Space does, and on the left half it goes back a step, as ⌘Z does. Nothing marks them. A finger's taps
+/// go by where they land instead (Touch, below).
 const stepZones = [views.card, views.dial, views.stage].flatMap((view) => {
   const zones = make("div", "step-zones");
+  // A click leaves the focus where it was, so Return never presses a half by surprise.
+  zones.addEventListener("mousedown", (event) => event.preventDefault());
   const pair = [["previous", "Previous step"], ["next", "Next step"]].map(([side, label]) => {
     const zone = make("button", `step-zone is-${side}`);
     zone.type = "button";
     zone.tabIndex = -1;
     zone.dataset.action = side;
     zone.setAttribute("aria-label", label);
-    // A click leaves the focus where it was, so Return never presses a half by surprise.
-    zone.addEventListener("mousedown", (event) => event.preventDefault());
     return zone;
   });
   zones.append(...pair);
@@ -645,10 +655,11 @@ function renderStepZones() {
   }
 }
 
-/// When the page last came back into focus. The click that brings it back, as one returns from another
-/// window, is not a click on the practice: from a pause it would otherwise move on at once.
+/// When the page last came back into focus, and last lost it. The click or tap that brings it back, as one
+/// returns from another window, is not meant for the practice: from a pause it would otherwise move on at once.
 let focusedAt = -Infinity;
-const bringsPageBack = () => now() - focusedAt < 0.5;
+let blurredAt = -Infinity;
+const bringsPageBack = () => blurredAt > focusedAt || now() - focusedAt < 0.5;
 
 // MARK: Orbit layout (OrbitView.swift)
 
@@ -735,7 +746,7 @@ function render() {
 /// Step artwork only: cards and pauses always show their labels and controls.
 const canTogglePracticeUI = () => engine.phase === "running" && !engine.isIntroducing;
 
-/// S, or a tap in the middle of a step on the phone: the step's text and controls go, or come back.
+/// S, or a finger's tap in the middle of a step: the step's text and controls go, or come back.
 function togglePracticeUI() {
   if (!canTogglePracticeUI()) return;
   model.showsPracticeUI = !model.showsPracticeUI;
@@ -794,16 +805,17 @@ function setShortcut(key, action) {
   setText(label, action);
 }
 
-/// The overview's phase when last shown: a new one starts at the top of its page.
-let shownPhase = null;
+/// What the overview last showed, setup or one finished practice: a new one starts at the top of its page.
+let shownOverview = null;
 
 function renderOverview() {
   const ready = engine.phase === "ready";
+  const showing = ready ? "setup" : `practice ${finishedPracticeId}`;
   setText(statusLabel, ready ? "Ready when you are" : "Practice complete");
   // A page left open past midnight begins the new day.
   if (insights.today !== todayNumber()) refreshInsights();
-  if (shownPhase !== engine.phase) {
-    shownPhase = engine.phase;
+  if (shownOverview !== showing) {
+    shownOverview = showing;
     journeyState.month = null;
     journeyState.yearsBack = 0;
     journeyState.selected = null;
@@ -1756,8 +1768,8 @@ function renderSetup() {
     setText(summary[index].value, value || "—");
   });
   beginButton.disabled = chosen == null;
-  // On the phone, a tap on the right and the volume key do what Space does.
-  const onward = androidApp ? "A tap on the right or volume up" : "Space";
+  // Without a keyboard, a tap on the right does what Space does, and in the Android app the volume key too.
+  const onward = androidApp ? "A tap on the right or volume up" : touchScreen.matches ? "A tap on the right" : "Space";
   let note = `This time is shared equally by every step. ${onward} moves to the next step early.`;
   if (perStep) note = `Each step gets this full time. ${onward} moves to the next step early.`;
   if (freestyle) note = `No timer: stay with each step as long as you like. ${onward} moves to the next step.`;
@@ -2053,8 +2065,8 @@ document.addEventListener("click", (event) => {
   if (!button || button.disabled) return;
   switch (button.dataset.action) {
     case "pause": pause(); break;
-    case "next": if (!bringsPageBack() && !touchedOnPhone(event)) nextStage(); break;
-    case "previous": if (!bringsPageBack() && !touchedOnPhone(event)) previousStage(); break;
+    case "next": if (!bringsPageBack() && !followsTouch(event)) nextStage(); break;
+    case "previous": if (!bringsPageBack() && !followsTouch(event)) previousStage(); break;
     case "resume": resume(); break;
     case "restart": request("restart"); break;
     case "end": request("end"); break;
@@ -2064,6 +2076,7 @@ document.addEventListener("click", (event) => {
     case "cancel-confirmation": cancelConfirmation(); break;
     case "confirm": confirm(); break;
     case "home": backToHome(); break;
+    case "redo": redo(); break;
     case "fullscreen": isFullScreen() ? exitFullScreen() : enterFullScreen(); break;
     case "journey": showJourney(); break;
     case "add-practice": openManualPractice(); break;
@@ -2214,6 +2227,9 @@ document.addEventListener("keydown", (event) => {
   } else if (key === "r" && engine.phase === "paused") {
     event.preventDefault();
     request("restart");
+  } else if (key === "r" && engine.phase === "complete") {
+    event.preventDefault();
+    redo();
   } else if (key === "e" && engine.phase === "paused") {
     event.preventDefault();
     request("end");
@@ -2234,6 +2250,7 @@ window.addEventListener("blur", () => {
   // On Android the app's own lifecycle says when the practitioner leaves (androidPresence): the notification
   // shade, or the system's notice the first time the bars hide, take focus without leaving the practice.
   if (androidApp) return;
+  blurredAt = now();
   window.clearTimeout(absenceCheck);
   // Switching to another window or app pauses; a passing focus change does not.
   absenceCheck = window.setTimeout(() => {
@@ -2270,6 +2287,74 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 
+// MARK: Touch
+
+/// How far a finger travels across the screen, mostly sideways, for a swipe; less is a tap or nothing.
+const SWIPE = 56;
+const TAP = 12;
+/// The sides that step, as shares of the screen's width. The middle, which only hides the text, is the widest.
+const SIDE = 0.3;
+/// A finger wrapped around the edge of a phone or tablet is not a tap, and one that just misses a button is not a
+/// step: the browser may give that tap to the button.
+const EDGE = 10;
+const NEAR_BUTTON = 18;
+let touch = null;
+/// When a finger last lifted from a practice screen.
+let lastTouchAt = -Infinity;
+
+/// A tap is a gesture, handled as the finger lifts; the click that follows it on a half is not a step. A mouse's
+/// click is one, and so is a click from VoiceOver or TalkBack, with no touch.
+const followsTouch = (event) => event.pointerType === "touch" || event.pointerType === "pen" || now() - lastTouchAt < 0.8;
+
+const isNearButton = (view, x, y) => [...view.querySelectorAll("button:not(.step-zone)")].some((button) => {
+  const box = button.closest("[inert]") ? null : button.getBoundingClientRect();
+  return box?.width > 0 && x > box.left - NEAR_BUTTON && x < box.right + NEAR_BUTTON
+    && y > box.top - NEAR_BUTTON && y < box.bottom + NEAR_BUTTON;
+});
+
+const goOn = () => { if (engine.phase === "running" || engine.phase === "paused") nextStage(); };
+const goBack = () => { if (engine.phase === "running") previousStage(); };
+
+/// A tap on the right side moves on and one on the left goes back, as a mouse's click on either half does. In the
+/// middle of a step it shows or hides the text and controls, as S does.
+function tapped(view, x, y) {
+  const { left, right, width } = view.getBoundingClientRect();
+  if (x < left + EDGE || x > right - EDGE || isNearButton(view, x, y)) return;
+  if (x >= right - width * SIDE) goOn();
+  else if (x <= left + width * SIDE) goBack();
+  else togglePracticeUI();
+}
+
+// Whatever is neither a short, still tap nor a swipe changes nothing. Swipes are the Android app's: to the left moves
+// on, as Space does, and to the right goes back a step, as ⌘Z does. In a browser one may lead back to the last page.
+for (const view of [views.card, views.dial, views.stage]) {
+  view.addEventListener("pointerdown", (event) => {
+    const control = event.target.closest("button:not(.step-zone), a, input, select, summary, [data-cycle-end]");
+    if (event.pointerType === "mouse" || !event.isPrimary || control || touch) {
+      touch = null;
+      return;
+    }
+    // Timed by the touch itself, so a page busy for a moment doesn't make a quick tap look like a long press.
+    touch = { id: event.pointerId, x: event.clientX, y: event.clientY, at: eventTime(event), transition: engine.transitionCount };
+  });
+  view.addEventListener("pointercancel", () => { touch = null; });
+  view.addEventListener("pointerup", (event) => {
+    if (event.pointerType === "mouse") return;
+    const start = touch;
+    touch = null;
+    lastTouchAt = now();
+    // A gesture begun on the screen before isn't meant for this one, nor is the tap that brings the page back.
+    if (!start || event.pointerId !== start.id || engine.transitionCount !== start.transition || bringsPageBack()) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) >= SWIPE && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+      if (androidApp) { if (dx < 0) goOn(); else goBack(); }
+    } else if (Math.hypot(dx, dy) < TAP && eventTime(event) - start.at < 0.6) {
+      tapped(view, start.x, start.y);
+    }
+  });
+}
+
 // MARK: Android (MainActivity.kt)
 
 /// A backup on its way to the place the practitioner picks: its name and how many practices it holds.
@@ -2286,75 +2371,7 @@ const askForAccount = () => new Promise((resolve, reject) => {
   androidApp.signIn();
 });
 
-/// When a finger last lifted from a practice screen.
-let lastTouchAt = -Infinity;
-
-/// A tap on the phone is a gesture, handled as the finger lifts; the click that follows it on a half is
-/// not a step. A click from TalkBack, with no touch, still is.
-const touchedOnPhone = (event) => Boolean(androidApp)
-  && (event.pointerType === "touch" || event.pointerType === "pen" || now() - lastTouchAt < 0.8);
-
 if (androidApp) {
-  /// How far a finger travels across the screen, mostly sideways, for a swipe; less is a tap or nothing.
-  const SWIPE = 56;
-  const TAP = 12;
-  /// The sides that step, as shares of the screen's width. The middle, which only hides the text, is the widest.
-  const SIDE = 0.3;
-  /// A finger wrapped around the phone's edge is not a tap, and one that just misses a button is not a step:
-  /// Android may give that tap to the button.
-  const EDGE = 10;
-  const NEAR_BUTTON = 18;
-  let touch = null;
-
-  const isNearButton = (view, x, y) => [...view.querySelectorAll("button:not(.step-zone)")].some((button) => {
-    const box = button.closest("[inert]") ? null : button.getBoundingClientRect();
-    return box?.width > 0 && x > box.left - NEAR_BUTTON && x < box.right + NEAR_BUTTON
-      && y > box.top - NEAR_BUTTON && y < box.bottom + NEAR_BUTTON;
-  });
-
-  const goOn = () => { if (engine.phase === "running" || engine.phase === "paused") nextStage(); };
-  const goBack = () => { if (engine.phase === "running") previousStage(); };
-
-  /// A tap on the right moves on and one on the left goes back, as a click on either half does on the web. In the
-  /// middle of a step it shows or hides the text and controls, as S does.
-  function tapped(view, x, y) {
-    const width = window.innerWidth;
-    if (x < EDGE || x > width - EDGE || isNearButton(view, x, y)) return;
-    if (x >= width * (1 - SIDE)) goOn();
-    else if (x <= width * SIDE) goBack();
-    else togglePracticeUI();
-  }
-
-  // A swipe to the left moves on, as Space does, and from a pause resumes and moves on; a swipe to the right
-  // goes back a step, as ⌘Z does. Whatever is neither a swipe nor a short, still tap changes nothing.
-  for (const view of [views.card, views.dial, views.stage]) {
-    view.addEventListener("pointerdown", (event) => {
-      const control = event.target.closest("button:not(.step-zone), a, input, select, summary, [data-cycle-end]");
-      if (event.pointerType === "mouse" || !event.isPrimary || control || touch) {
-        touch = null;
-        return;
-      }
-      // Timed by the touch itself, so a page busy for a moment doesn't make a quick tap look like a long press.
-      touch = { id: event.pointerId, x: event.clientX, y: event.clientY, at: eventTime(event), transition: engine.transitionCount };
-    });
-    view.addEventListener("pointercancel", () => { touch = null; });
-    view.addEventListener("pointerup", (event) => {
-      const start = touch;
-      touch = null;
-      if (!start || event.pointerId !== start.id) return;
-      lastTouchAt = now();
-      // A gesture begun on the screen before isn't meant for this one.
-      if (engine.transitionCount !== start.transition) return;
-      const dx = event.clientX - start.x;
-      const dy = event.clientY - start.y;
-      if (Math.abs(dx) >= SWIPE && Math.abs(dx) > 1.5 * Math.abs(dy)) {
-        if (dx < 0) goOn(); else goBack();
-      } else if (Math.hypot(dx, dy) < TAP && eventTime(event) - start.at < 0.6) {
-        tapped(view, start.x, start.y);
-      }
-    });
-  }
-
   /// Volume up and down, while a practice is under way: the next step and the one before, as Space and ⌘Z.
   window.androidStep = (step, isRepeat) => {
     if (manualDialog.open || byId("account-dialog").open) return;

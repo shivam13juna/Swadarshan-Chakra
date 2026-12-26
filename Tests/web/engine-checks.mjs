@@ -415,6 +415,27 @@ check("the last step of the last cycle completes the practice", () => {
   equal(TimeText.elapsed(engine.activeSeconds), "00:05", "practiced text");
 });
 
+check("a finished practice begins again with its own settings", () => {
+  for (const plan of [perStep(3, 0, 45), total(3, 10), Config.freestyle(3), Config.freestyle(null)]) {
+    const engine = stageEngine();
+    engine.begin(plan, 0);
+    // Ended early, after the first of its cycles: again means the whole plan, not what was left of it.
+    engine.endAfterCurrentCycle(1);
+    for (let now = 1; now <= 5; now += 1) engine.nextStage(now);
+    equal(engine.phase, "complete", "complete");
+    equal(engine.completedCycles, 1, "one cycle");
+    engine.begin(engine.configuration, 60);
+    equal(engine.phase, "running", "running again");
+    equal(engine.configuration, plan, "the same settings");
+    equal(engine.endingAfterCycle, null, "no end asked for");
+    equal(engine.stageIndex, 0, "first form");
+    equal(engine.currentCycle, 1, "first cycle");
+    equal(engine.activeSeconds, 0, "nothing practiced yet");
+    equal(engine.stepSeconds.length, 1, "one cycle begun");
+    equal(engine.remainingSeconds, plan.secondsPerStage, "a full step");
+  }
+});
+
 check("restart and end ask first; cancelling restores the previous state", () => {
   const engine = stageEngine();
   engine.begin(perStep(2, 1), 0);

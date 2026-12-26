@@ -117,6 +117,10 @@ struct TimeSummaryPanel: View {
                 Button("Back to home screen", action: model.backToHome).buttonStyle(GoldButtonStyle())
                     .keyboardShortcut(.return, modifiers: [])
                     .accessibilityIdentifier("back-to-home")
+                Button("Redo this session", action: model.redo).buttonStyle(QuietButtonStyle())
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help("Begin again at once, with the same cycles and time (⌘R)")
+                    .accessibilityIdentifier("redo-session")
                 Button("View history", action: model.showJourney).buttonStyle(QuietButtonStyle())
                 Button("Close", action: model.close).buttonStyle(QuietButtonStyle())
             }

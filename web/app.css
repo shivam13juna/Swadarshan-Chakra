@@ -1107,6 +1107,8 @@ body:has(dialog[open]) :is(.brand-mark, .orbit-chakra) img { animation-play-stat
 
 @media (max-width: 479px) {
   .status { display: none; }
+  /* The way home on a row of its own, the other two side by side beneath it. */
+  .completion-buttons > .gold-button { flex-basis: 100%; }
 }
 
 /* The narrowest phones, and larger ones set to show everything bigger. */
@@ -1194,9 +1196,9 @@ body:has(dialog[open]) :is(.brand-mark, .orbit-chakra) img { animation-play-stat
 }
 
 .yuga-dial {
-  /* As in the app, 72% of the window's shorter side, from 330px to 780px. On the narrowest phones it
-     keeps a 16px margin, and on a short window, such as a phone on its side, it stays below the corner box. */
-  --dial: min(clamp(min(330px, 100vw - 32px), 72vmin, 780px), 100vh - 2 * (var(--edge) + 48px));
+  /* As in the app, three quarters of the window's shorter side. A phone held upright gives it more of its
+     width: 330px, or on the narrowest all but a 16px margin. */
+  --dial: max(75vmin, min(330px, 100vw - 32px, 75vh));
   position: relative;
   flex: none;
   width: var(--dial);
@@ -1208,17 +1210,17 @@ body:has(dialog[open]) :is(.brand-mark, .orbit-chakra) img { animation-play-stat
 .yuga-dial-face { top: 0; left: 0; width: 100%; height: 100%; }
 
 /* The hand's base, the middle of its rounded lower end (50%, 96.59% of its picture), is fixed at the
-   swastika's centre (50.04%, 49.40% of the dial), and its tip reaches 26% of the dial's width beyond,
+   swastika's centre (50.15%, 49.90% of the dial), and its tip reaches 26% of the dial's width beyond,
    about halfway to the rim. app.js turns it clockwise, like a clock, once the card has faded in. */
 .yuga-dial-hand {
   --hand: calc(var(--dial) * 0.2735);
-  top: calc(var(--dial) * 0.494 - var(--hand) * 0.9659);
-  left: calc(var(--dial) * 0.5004 - var(--hand) / 6);
+  top: calc(var(--dial) * 0.499 - var(--hand) * 0.9659);
+  left: calc(var(--dial) * 0.5015 - var(--hand) / 6);
   width: calc(var(--hand) / 3);
   height: var(--hand);
   transform-origin: 50% 96.59%;
-  /* Even all round, so it stays the same as the hand turns; it keeps the hand clear on gold. */
-  filter: drop-shadow(0 0 1.7px rgba(0, 0, 0, 0.55));
+  /* Even all round, so it stays the same as the hand turns; it keeps the hand clear on bright scenes. */
+  filter: drop-shadow(0 0 max(1.7px, calc(var(--dial) * 0.0022)) rgba(0, 0, 0, 0.55));
 }
 
 /* FullScreenStageView: the picture fills the window; small controls sit over its edges. */
@@ -1411,17 +1413,27 @@ body:has(dialog[open]) :is(.brand-mark, .orbit-chakra) img { animation-play-stat
 
 .hints { display: flex; gap: 17px; }
 
-/* Where there are no keys to show, as on an iPad: what a tap on either half does. */
-.touch-hint { display: none; color: rgba(255, 255, 255, 0.85); font-size: 11px; }
+/* Where there are no keys to show, as on an iPad: what a tap does, and where. */
+.touch-hint { display: none; color: rgba(255, 255, 255, 0.85); font-size: 12px; line-height: 1.55; text-wrap: balance; }
 
 @media (hover: none) and (pointer: coarse) {
-  .touch-hint { display: inline; }
+  .touch-hint { display: block; }
+}
+
+/* Beside the step's name, in two even lines. */
+@media (min-width: 760px) {
+  .touch-hint { max-width: 300px; text-align: right; }
 }
 
 .pause-reason { color: rgba(255, 255, 255, 0.85); font-size: 11px; }
 
 /* StepZones: the two halves of a practice screen, beneath its controls. A click anywhere on the right
-   half moves on, as Space does; on the left half it goes back a step, as ⌘Z does. Nothing marks them. */
+   half moves on, as Space does; on the left half it goes back a step, as ⌘Z does. Nothing marks them.
+   A finger's taps, on the sides and in the middle, reach the screen itself (Touch, in app.js). */
+.cycle-card,
+.dial-card,
+.stage { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+
 .step-zones { position: absolute; inset: 0; display: flex; }
 
 .step-zone {
@@ -1431,10 +1443,11 @@ body:has(dialog[open]) :is(.brand-mark, .orbit-chakra) img { animation-play-stat
   border: 0;
   background: none;
   cursor: default;
-  -webkit-user-select: none;
-  user-select: none;
-  touch-action: manipulation;
 }
+
+/* With no step to go back to, a tap on that half still belongs to the screen, whose middle it may be: some browsers
+   give a disabled button's touches to nothing at all. */
+.step-zone:disabled { pointer-events: none; }
 
 .step-zone:focus-visible { outline: none; }
 
@@ -1465,7 +1478,6 @@ body:has(dialog[open]) :is(.brand-mark, .orbit-chakra) img { animation-play-stat
   .hints,
   .pause-reason { flex: 1 0 100%; }
   .stage .shortcut,
-  .touch-hint,
   .pause-reason { font-size: 12px; line-height: 1.5; }
 }
 
@@ -2275,15 +2287,13 @@ body:has(dialog[open]) :is(.brand-mark, .orbit-chakra) img { animation-play-stat
 }
 
 /* The Android app (MainActivity.kt). Its keys are the volume keys and Back, which the hints name. */
-.android-only,
-.android-hint { display: none; }
+.android-only { display: none; }
 .android-app .web-only,
-.android-app .keyboard-only,
-.android-app .touch-hint { display: none; }
+.android-app .keyboard-only { display: none; }
 .android-app .android-only { display: inline; }
 .android-app .checkbox.android-only { display: flex; }
 .android-app .stage .hints .shortcut:not(.keyboard-only) { display: inline-flex; }
-.android-app .android-hint { display: block; flex-basis: 100%; color: rgba(255, 255, 255, 0.85); font-size: 12px; line-height: 1.55; text-wrap: balance; }
+.android-app .touch-hint { display: block; flex-basis: 100%; }
 .android-app .hints { flex-wrap: wrap; row-gap: 12px; }
 /* Turned sideways, the hints stand beside the step's name, no wider than their own longest line. */
 @media (min-width: 760px) {
@@ -2291,7 +2301,7 @@ body:has(dialog[open]) :is(.brand-mark, .orbit-chakra) img { animation-play-stat
 }
 .android-app .cycle-card,
 .android-app .dial-card,
-.android-app .stage { touch-action: none; -webkit-user-select: none; user-select: none; }
+.android-app .stage { touch-action: none; }
 /* What scrolls up beneath the status bar fades out behind its icons. At the top of the page there is nothing to
    hide, and the header stands on the open background. */
 .android-app .overview::before {

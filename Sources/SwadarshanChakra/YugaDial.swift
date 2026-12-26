@@ -13,7 +13,7 @@ struct YugaDial: View {
 
     // Measured on the supplied pictures, as shares of their width and height.
     /// The swastika's centre on the dial.
-    private static let centre = CGPoint(x: 627.5 / 1254, y: 619.5 / 1254)
+    private static let centre = CGPoint(x: 628.9 / 1254, y: 625.7 / 1254)
     /// The middle of the hand's rounded base, about which it turns.
     private static let base = UnitPoint(x: 0.5, y: 2098.0 / 2172)
     /// The hand's tip.
@@ -43,7 +43,7 @@ struct YugaDial: View {
             Image(nsImage: hand).resizable().interpolation(.high)
                 .frame(width: width, height: height)
                 .rotationEffect(.degrees(angle), anchor: Self.base)
-                // Even all round, so it stays the same as the hand turns; it keeps the hand clear on gold.
+                // Even all round, so it stays the same as the hand turns; it keeps the hand clear on bright scenes.
                 .shadow(color: .black.opacity(0.55), radius: max(1, side * 0.004))
                 .offset(x: Self.centre.x * side - Self.base.x * width, y: Self.centre.y * side - Self.base.y * height)
         }

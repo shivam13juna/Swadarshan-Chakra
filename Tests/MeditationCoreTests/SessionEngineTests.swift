@@ -437,6 +437,29 @@ final class SessionEngineTests {
         Check.equal(engine.completedCycles, 1)
     }
 
+    func testAFinishedPracticeBeginsAgainWithItsOwnSettings() throws {
+        for plan in [try SessionConfiguration(cycles: 3, timing: .perStep, minutes: 0, seconds: 45),
+                     try SessionConfiguration(cycles: 3, timing: .total, minutes: 10, seconds: 0),
+                     try SessionConfiguration(cycles: 3, timing: .freestyle), try SessionConfiguration(cycles: nil, timing: .freestyle)] {
+            var engine = stageEngine()
+            engine.begin(plan, at: 0)
+            // Ended early, after the first of its cycles: again means the whole plan, not what was left of it.
+            engine.endAfterCurrentCycle(at: 1)
+            for now in 1...5 { engine.nextStage(at: Double(now)) }
+            Check.equal(engine.phase, .complete)
+            Check.equal(engine.completedCycles, 1)
+            engine.begin(engine.configuration, at: 60)
+            Check.equal(engine.phase, .running)
+            Check.equal(engine.configuration, plan)
+            Check.isTrue(engine.endingAfterCycle == nil)
+            Check.equal(engine.stageIndex, 0)
+            Check.equal(engine.currentCycle, 1)
+            Check.equal(engine.activeSeconds, 0)
+            Check.equal(engine.stepSeconds.count, 1)
+            Check.equal(engine.remainingSeconds, plan.secondsPerStage)
+        }
+    }
+
     func testMixedManualAndAutomaticTimeMatchesOnlyPracticedTime() {
         var engine = stageEngine()
         engine.begin(configuration(), at: 0)

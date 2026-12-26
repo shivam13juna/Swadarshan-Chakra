@@ -78,6 +78,7 @@ enum CoreCheckRunner {
             ("Absence during confirmation", suite.testLeavingWhileConfirmingPreventsAutomaticResumeOnCancel),
             ("Confirmed end and quit", suite.testEndAndQuitClearSessionOnlyAfterConfirmation),
             ("Ready and complete guards", suite.testReadyAndCompleteIgnoreSpaceAndTimer),
+            ("A finished practice again", suite.testAFinishedPracticeBeginsAgainWithItsOwnSettings),
             ("Actual time with mixed advances", suite.testMixedManualAndAutomaticTimeMatchesOnlyPracticedTime),
             ("Clock jitter and bounds", suite.testJitterAndBackwardClockCannotMakeNegativeTime),
             ("Explicit artwork mapping", suite.testAssetMapPreservesOwnerOrderAndLabels),

@@ -110,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             print("All five supplied pictures decoded successfully from \(ArtworkLibrary.resourceBundle.bundlePath)")
             print("Supplied icon.png loaded for the header, dialogs, and menu bar.")
-            print("Supplied yuga_chakra_v2.png and white_clock_hand.png decoded for the card between steps.")
+            print("Supplied yuga_chakra_v3.png and white_clock_hand.png decoded for the card between steps.")
             NSApp.terminate(nil)
             return
         }
@@ -943,6 +943,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             try unwritable.addPractice(start: unwritable.currentDate, cycles: 1, seconds: 60)
         }
         try require(unwritable.history.isEmpty && onDisk().count == 7, "A failed save changes neither totals nor the existing history")
+        unwritable.setTimingMode(.freestyle)
+        unwritable.cyclesText = "1"
+        unwritable.begin()
+        for _ in 0..<10 { unwritable.nextStage() }
+        unwritable.redo()
+        try require(unwritable.engine.phase == .complete && unwritable.hasUnsavedHistory,
+                    "Redo waits while the practice before it can't be saved, as Begin does")
+
+        // Redo: from a finished practice straight into another with the same cycles and time.
+        for mode in [TimingMode.perStep, .total, .freestyle] {
+            let again = SessionModel(defaults: UserDefaults(suiteName: suiteName)!, automaticTicks: false, store: .memory())
+            again.setFreestyleCycles(false)
+            again.cyclesText = "2"
+            again.setTimingMode(mode)
+            again.minutesText = "10"
+            again.secondsText = "00"
+            var begun = 0
+            again.didBeginSession = { begun += 1 }
+            again.redo()
+            try require(again.engine.phase == .ready && begun == 0, "\(mode): there is nothing to redo on setup")
+            again.begin()
+            let plan = again.engine.configuration
+            again.nextStage()
+            again.togglePracticeUI()
+            again.redo()
+            try require(again.engine.stageIndex == 0 && !again.engine.isIntroducing && begun == 1, "\(mode): nor during a practice")
+            again.endAfterCurrentCycle()
+            for _ in 0..<9 { again.nextStage() }
+            try require(again.engine.phase == .complete && again.engine.completedCycles == 1, "\(mode): a practice of two cycles, ended after one")
+            again.redo()
+            try require(again.engine.isIntroducingCycle && again.engine.currentCycle == 1 && again.engine.configuration == plan
+                        && again.engine.endingAfterCycle == nil && again.engine.activeSeconds == 0 && again.showsPracticeUI && begun == 2,
+                        "\(mode): Redo opens the first cycle's card again, with the same two cycles and time, its text shown")
+            for _ in 0..<20 { again.nextStage() }
+            try require(again.engine.phase == .complete && again.history.records.map(\.cycles).sorted() == [1, 2]
+                        && again.history.records.allSatisfy { $0.planned == 2 && $0.timing == mode }
+                        && again.history.records.first { $0.id == again.finishedPracticeID }?.cycles == 2,
+                        "\(mode): both practices are kept, the second marked as this one")
+            again.backToHome()
+            try require(again.engine.phase == .ready && again.configuration == plan, "\(mode): and setup still holds the same settings")
+        }
 
         for mode in [TimingMode.perStep, .total, .freestyle] {
             let endingFile = folder.appendingPathComponent("ending-\(mode.rawValue).json")
@@ -1018,7 +1059,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         && open.history.records.map { [$0.cycles, $0.planned] } == [[2, 2]] && open.history.records[0].completed
                         && open.finishedPracticeID == open.history.records[0].id && PracticeStore.file(at: openFile).initial == open.history,
                         "\(mode): End now, on the card that opens another cycle, finishes with the two completed")
-            open.backToHome()
+            let openPlan = open.engine.configuration
+            open.redo()
+            try require(open.engine.isIntroducingCycle && open.cycleTitle == "Cycle 1" && open.engine.configuration == openPlan,
+                        "\(mode): Redo begins freestyle cycles again, with no number")
+            open.close()
             open.begin()
             for _ in 0..<13 { open.nextStage() }
             open.endAfterCurrentCycle()
@@ -1183,6 +1228,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             throw failure(10, "A click on the right half of a step did not move on")
         }
         print("PASS Clicks: the right half resumes from a pause and moves on; the left goes back")
+
+        // To the end, then ⌘R on the finished screen's own button.
+        for _ in 0..<9 where probe.engine.phase == .running { probe.nextStage() }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        guard probe.engine.phase == .complete, let press = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: SessionModel.now, windowNumber: screens.windowNumber, context: nil, characters: "r",
+            charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15) else {
+            throw failure(11, "The practice did not finish")
+        }
+        let plan = probe.engine.configuration
+        guard screens.performKeyEquivalent(with: press), probe.engine.isIntroducingCycle, probe.engine.configuration == plan else {
+            throw failure(12, "⌘R on the finished screen did not begin the same practice again")
+        }
+        print("PASS Redo this session (⌘R) begins the same practice again")
     }
 
     private func runSmokeTest() {

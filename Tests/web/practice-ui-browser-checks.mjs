@@ -70,8 +70,9 @@ try {
     socket.send(JSON.stringify({ id: requestId, method, params, sessionId }));
   });
   /// `phone` runs the page as the Android app does: touched, not clicked, with a stand-in for its activity that
-  /// records what the page asks for. `slow` holds its code back, and notes each frame's look until it's there.
-  async function page(width = 1440, height = 900, { phone = false, slow = false } = {}) {
+  /// records what the page asks for. `touch` is the website on a screen worked by touch, as an iPad's. `slow` holds
+  /// the page's code back, and notes each frame's look until it's there.
+  async function page(width = 1440, height = 900, { phone = false, touch = phone, slow = false } = {}) {
     const { browserContextId } = await send('Target.createBrowserContext');
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -82,9 +83,9 @@ try {
     await call('Emulation.setTimezoneOverride', {timezoneId: 'Asia/Kolkata'});
     await call('Emulation.setFocusEmulationEnabled', { enabled: true });
     await call('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: phone });
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: touch });
+    if (touch) await call('Emulation.setTouchEmulationEnabled', { enabled: true });
     if (phone) {
-      await call('Emulation.setTouchEmulationEnabled', { enabled: true });
       await call('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = [];
         window.SwadarshanAndroid = { insets: () => '{"top":52,"right":0,"bottom":24,"left":0}', setPracticing: on => window.__asked.push(on ? 'begin' : 'end'),
           setOrientation: way => window.__asked.push(way), saveBackup: () => {}, signIn: () => {}, signOut: () => {} };` });
@@ -149,14 +150,38 @@ try {
     await p.call('Input.dispatchMouseEvent', {type:'mouseReleased',button:'left',clickCount:1,...point});
     await delay(80);
   }
+  /// Real touches on a page of this size: a `finger` down and up, perhaps moving or resting, a `tap` at a share of the
+  /// page's width and height, and `now`, the screen on view, its step, whether its text is hidden, and the phase.
+  /// Each touch carries its own times, as a real one does, so a busy computer doesn't turn a tap into a long press.
+  /// `meanwhile` runs while the finger is down.
+  const fingers = (p, width, height) => {
+    const touches = (type, points, at = Date.now() / 1000) => p.call('Input.dispatchTouchEvent', { type, timestamp: at, touchPoints: points.map(([x, y]) => ({ x: Math.round(x), y: Math.round(y) })) });
+    const finger = async (from, to = from, hold = 40, meanwhile) => {
+      const at = Date.now() / 1000; await touches('touchStart', [from], at);
+      if (to !== from) for (const share of [0.3, 0.6, 1]) await touches('touchMove', [[from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share]], at + hold / 1000 * share);
+      await delay(hold); await meanwhile?.(); await touches('touchEnd', [], at + hold / 1000); await delay(90);
+    };
+    const tap = (x, y = 0.4) => finger([width * x, height * y]);
+    const press = async selector => { const point = await p.evaluate(`(() => { const n = document.querySelector('${selector}'); n.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = n.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`); await finger(point); };
+    const now = () => p.evaluate("[document.querySelector('.view.is-visible').id, document.querySelector('.view.is-visible').id === 'stage' ? document.querySelector('#step-text').textContent.slice(5, 7) : '', document.querySelector('#app').classList.contains('practice-ui-hidden') ? 'quiet' : '', document.querySelector('#app').dataset.phase].filter(Boolean).join(' ')");
+    return { touches, finger, tap, press, now };
+  };
+  /// Cards stay until a touch, a click or a key moves on, all of them or only the ones with the dial: a busy computer
+  /// can take longer to deliver one than the three seconds a card lasts.
+  const holdCards = (p, which = 'isIntroducing') => p.evaluate(`(async () => { const { SessionEngine: { prototype } } = await import('./engine.js'), usual = prototype.tick;
+    prototype.tick = function (now, ...all) { if (!this.${which}) return usual.call(this, now, ...all); this.lastSample = now; return false; }; })()`);
   const phase = p => p.evaluate(`document.querySelector('#app').dataset.phase`);
   const records = p => p.evaluate(`JSON.parse(localStorage.getItem('practiceHistory') || '{"practices":[]}').practices`);
   const space = async p => { await p.key(' ', 'Space', 32); await delay(35); };
   const esc = async p => { await p.key('Escape', 'Escape', 27); await delay(35); };
   async function spaces(p, count) { for(let i=0;i<count;i++) await space(p); }
   const action = (p, name) => click(p, `.view.is-visible [data-action="${name}"]`);
+  /// A page that is just reloading has no answer yet: it is asked again.
   const waitFor = async (p, expression) => {
-    for(let i=0;i<150;i++) { if(await p.evaluate(expression)) return; await delay(50); }
+    for(let i=0;i<150;i++) {
+      if(await p.evaluate(expression).catch(error => { if(!/navigated or closed|Cannot find.*context/.test(error.message)) throw error; })) return;
+      await delay(50);
+    }
     throw new Error('Timed out: '+expression);
   };
 
@@ -514,14 +539,11 @@ try {
   // lands by a button, does nothing; the screen turns sideways for a practice only when setup says so.
   const androidApp = async ([width, height]) => {
     const p = await page(width, height, { phone: true }), at = `app ${width}`;
-    const touches = (type, points) => p.call('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y]) => ({ x: Math.round(x), y: Math.round(y) })) });
-    const finger = async (from, to = from, hold = 40) => { await touches('touchStart', [from]); if (to !== from) for (const share of [0.3, 0.6, 1]) await touches('touchMove', [[from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share]]); await delay(hold); await touches('touchEnd', []); await delay(90); };
-    const tap = (x, y = 0.4) => finger([width * x, height * y]);
-    const now = () => p.evaluate("[document.querySelector('.view.is-visible').id, document.querySelector('.view.is-visible').id === 'stage' ? document.querySelector('#step-text').textContent.slice(5, 7) : '', document.querySelector('#app').classList.contains('practice-ui-hidden') ? 'quiet' : '', document.querySelector('#app').dataset.phase].filter(Boolean).join(' ')");
+    const { touches, finger, tap, press, now } = fingers(p, width, height);
     const expect = async (expected, what) => { const seen = await now(); check(seen === expected, `${at}: ${what} (${seen}, not ${expected})`); };
     const asked = () => p.evaluate("window.__asked.splice(0).join(' ')");
-    const press = async selector => { const point = await p.evaluate(`(() => { const n = document.querySelector('${selector}'); n.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = n.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`); await finger(point); };
     const begin = async () => { await p.evaluate("document.querySelector('#begin-button').click()"); await delay(60); };
+    await holdCards(p);
 
     check(await asked() === '' && await p.evaluate("getComputedStyle(document.querySelector('label:has(#starts-in-landscape)')).display === 'flex' && !document.querySelector('#starts-in-landscape').checked"), at + ': the landscape option is there, and off');
     check(await p.evaluate("(() => { const o = document.querySelector('#overview'), band = () => o.classList.contains('is-scrolled'); return new Promise(done => { const before = band(); o.scrollTop = 300; setTimeout(() => { const down = band(); o.scrollTop = 0; setTimeout(() => done(!before && down && !band()), 120); }, 120); }); })()"), at + ': the band behind the status bar comes only with scrolling');
@@ -545,8 +567,10 @@ try {
     await press('label:has(#starts-in-landscape)'); check(await asked() === 'portrait', at + ': ticked, setup stays upright');
     await begin(); check(await asked() === 'begin landscape', at + ': Begin turns the screen sideways');
     await tap(0.85); await p.evaluate('window.androidBack()'); await press('#paused-controls [data-action="restart"]'); await press('#confirm-button'); check(await phase(p) === 'running' && await asked() === '', at + ': paused, asked, and begun again, it stays so');
-    for (let i = 0; i < 14 && await phase(p) !== 'complete'; i++) { await p.evaluate("window.androidStep('next', false)"); await delay(30); }
-    check(await phase(p) === 'complete' && await asked() === 'end portrait', at + ': finished, upright again');
+    const finish = async () => { for (let i = 0; i < 14 && await phase(p) !== 'complete'; i++) { await p.evaluate("window.androidStep('next', false)"); await delay(30); } };
+    await finish(); check(await phase(p) === 'complete' && await asked() === 'end portrait', at + ': finished, upright again');
+    await press('.completion-buttons [data-action="redo"]'); await expect('cycle-card running', 'Redo this session begins another'); check(await asked() === 'begin landscape', at + ': sideways again');
+    await finish(); check(await phase(p) === 'complete' && await asked() === 'end portrait' && (await records(p)).length === 2, at + ': finished too, upright, and both are kept');
     await press('.completion-buttons [data-action="home"]'); check(await phase(p) === 'ready' && await asked() === '', at + ': Back to home screen leads to setup');
     await p.evaluate('window.__before = true'); await p.call('Page.reload'); await waitFor(p, "!window.__before && document.querySelector('#setup-note')?.textContent.length > 0");
     check(await asked() === 'portrait' && await p.evaluate("document.querySelector('#starts-in-landscape').checked"), at + ': remembered the next time');
@@ -554,14 +578,101 @@ try {
     await p.close();
   };
 
+  // The website on a screen worked by touch, as an iPad's: a tap goes by where it lands, as in the Android app, and one in
+  // the middle hides the text. A mouse there keeps the two halves.
+  const touchScreen = async ([width, height]) => {
+    const p = await page(width, height, { touch: true }), at = `touch ${width}`;
+    const { finger, tap, press, now } = fingers(p, width, height);
+    const expect = async (expected, what) => { const seen = await now(); check(seen === expected, `${at}: ${what} (${seen}, not ${expected})`); };
+    const mouse = async x => { for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, x: Math.round(width * x), y: Math.round(height * 0.4) }); await delay(90); };
+    await holdCards(p);
+    check((await p.evaluate("document.querySelector('#setup-note').textContent")).endsWith('A tap on the right moves to the next step.'), at + ': setup names the tap, not Space');
+    await p.evaluate("window.__clicks = 0; document.addEventListener('click', event => { if (event.target.closest('.step-zone')) window.__clicks++; }); document.querySelector('#begin-button').click()"); await delay(60);
+    await tap(0.5); await expect('cycle-card running', 'a tap in the middle of a card does nothing'); await tap(0.8); await expect('stage 01 running', 'one on the right begins the step');
+    const hint = await p.evaluate(`(() => { const box = n => n.getBoundingClientRect(), hint = document.querySelector('#running-controls .touch-hint'), h = box(hint), name = box(document.querySelector('.stage-info'));
+      return { text: hint.textContent, lines: Math.round(h.height / parseFloat(getComputedStyle(hint).lineHeight)), inside: h.left >= 0 && h.right <= innerWidth && h.bottom <= innerHeight, apart: h.left > name.right || h.top > name.bottom,
+        keys: [...document.querySelectorAll('#stage .shortcut')].filter(n => n.getClientRects().length).length, cut: document.querySelector('#stage-title').scrollWidth > document.querySelector('#stage-title').clientWidth }; })()`);
+    check(hint.text === 'Tap the right side for the next step, the left to go back, the middle to hide this text' && hint.lines <= (width < 360 ? 3 : 2) && hint.inside && hint.apart && hint.keys === 0 && !hint.cut, `${at}: the step says what a tap does (${JSON.stringify(hint)})`);
+    await p.screenshot('touch-'+width);
+    await tap(0.4); await expect('stage 01 quiet running', 'a tap in the middle hides the text, left of the centre too');
+    check(await p.evaluate("getComputedStyle(document.querySelector('.stage-overlay')).visibility === 'hidden' && getComputedStyle(document.querySelector('#stage-art')).visibility === 'visible'"), at + ': only the picture is left');
+    await tap(0.6); await expect('stage 01 running', 'one right of it brings it back');
+    await tap(0.5); await tap(0.8); await expect('dial-card running', 'with the text hidden, the right side moves on'); await tap(0.8); await expect('stage 02 quiet running', 'to a step as quiet as the last');
+    await tap(0.2); await expect('stage 01 quiet running', 'and the left side goes back'); await tap(0.5);
+    check(await p.evaluate('window.__clicks') >= 5, at + ": the browser's own click after each tap was no second step");
+    await finger([width * 0.85, height * 0.4], undefined, 750); await finger([4, height * 0.4]); await finger([width * 0.75, height * 0.4], [width * 0.25, height * 0.42]); await finger([width * 0.5, height * 0.3], [width * 0.5, height * 0.6]);
+    await expect('stage 01 running', 'a resting finger, one on the edge, a swipe or a drag does nothing');
+    await delay(820); await mouse(0.6); await expect('dial-card running', "a mouse's click just right of the centre still moves on"); await mouse(0.4); await expect('stage 01 running', 'and just left of it goes back');
+    await press('#running-controls [data-action="pause"]'); await expect('stage 01 paused', 'Pause is still a button'); await tap(0.15, 0.3); await tap(0.5, 0.3); await expect('stage 01 paused', 'paused, the left and the middle do nothing');
+    await tap(0.85, 0.3); await expect('dial-card running', 'and the right resumes and moves on');
+    // Another window comes to the front, and the page back again with a tap.
+    await p.evaluate("document.hasFocus = () => false; window.dispatchEvent(new Event('blur'))"); await delay(330); await expect('stage 02 paused', 'leaving the page pauses');
+    await tap(0.85, 0.3); await expect('stage 02 paused', 'the tap that brings the page back is no step, if the focus comes after it');
+    await finger([width * 0.85, height * 0.3], undefined, 40, () => p.evaluate("delete document.hasFocus; window.dispatchEvent(new Event('focus'))")); await expect('stage 02 paused', 'nor if it comes with it');
+    await delay(520); await tap(0.85, 0.3); await expect('dial-card running', 'and the next one is');
+    for (let i = 0; i < 12 && await phase(p) !== 'complete'; i++) await tap(0.85); check(await phase(p) === 'complete', at + ': tapped through to the end');
+    await press('.completion-buttons [data-action="redo"]'); await expect('cycle-card running', 'and tapped into the same again');
+    await p.close();
+  };
+
+  // The cycle of ages: three quarters of the window's shorter side, and more of a phone's width held upright, clear of
+  // what stands in the corners. Its hand is fixed at the swastika's centre and turns to each step's place.
+  const dial = async ([width, height]) => {
+    const p = await page(width, height), at = `dial ${width}`, seen = [];
+    const look = () => p.evaluate(`(() => { const box = n => n.getBoundingClientRect(), dial = document.querySelector('#yuga-dial'), d = box(dial), face = dial.querySelector('.yuga-dial-face'), hand = document.querySelector('#yuga-dial-hand'), css = getComputedStyle(hand), px = name => parseFloat(css[name]);
+      const middle = { x: d.x + d.width / 2, y: d.y + d.height / 2 }, corners = [...document.querySelectorAll('#dial-card .capsule, #dial-card button:not(.step-zone), #dial-card .cycle-end-label')].filter(n => n.getClientRects().length).map(box);
+      return { size: d.width, off: Math.hypot(middle.x - innerWidth / 2, middle.y - innerHeight / 2), picture: face.currentSrc.split('/').pop() + ' ' + face.naturalWidth, pin: [(px('left') + px('width') / 2) / d.width, (px('top') + px('height') * 0.9659) / d.width],
+        reach: px('height') * (0.9659 - 33 / 2172) / d.width, turn: hand.style.transform, corners: corners.length, clear: Math.min(...corners.map(r => Math.hypot(Math.max(0, r.left - middle.x, middle.x - r.right), Math.max(0, r.top - middle.y, middle.y - r.bottom)))) - d.width / 2 }; })()`);
+    await holdCards(p, 'isIntroducingStage'); await p.begin('freestyle'); await waitFor(p, "document.querySelector('#dial-card').classList.contains('is-visible')"); seen.push(await look());
+    for (let step = 2; step <= 5; step++) { await spaces(p, 2); if (step === 2) await p.screenshot('dial-'+width); seen.push(await look()); }
+    const size = Math.max(Math.min(width, height) * 0.75, Math.min(330, width - 32, height * 0.75));
+    check(seen.every(s => Math.abs(s.size - size) < 0.6 && s.off < 1 && s.picture === 'yuga-chakra-v3.webp 1254'), `${at}: ${Math.round(size)}px, in the middle (${JSON.stringify(seen[0])})`);
+    check(seen.every(s => Math.abs(s.pin[0] - 628.9 / 1254) < 0.001 && Math.abs(s.pin[1] - 625.7 / 1254) < 0.001 && Math.abs(s.reach - 0.26) < 0.002) && seen.map(s => s.turn).join() === [0, 45, 225, 348, 356].map(turn => `rotate(${turn}deg)`).join(), `${at}: its hand turns about the swastika's centre to each step's place (${JSON.stringify(seen.map(s => [s.pin, s.turn]))})`);
+    await action(p, 'end-after-cycle'); const ending = await look();
+    check(seen.every(s => s.clear > 8 && s.corners === 3) && ending.clear > 8 && ending.corners === 4, `${at}: clear of the corners, a scheduled end among them (${seen.map(s => Math.round(s.clear))}, ${JSON.stringify(ending)})`);
+    await p.close();
+  };
+
+  // Redo this session: from the finished screen straight into another, with the same cycles and time.
+  const redoing = async ([width, height]) => {
+    const p = await page(width, height), at = `redo ${width}`, r = () => p.key('r', 'KeyR', 82).then(() => delay(60));
+    const text = selector => p.evaluate(`document.querySelector('${selector}').innerText.replace(/\\s+/g, ' ').trim()`);
+    const begun = async (cycles, what) => check(await phase(p) === 'running' && await p.evaluate("document.querySelector('#cycle-card').classList.contains('is-visible')") && await text('#card-cycle-counter span') === cycles
+      && await p.evaluate("!document.querySelector('#cycle-card [data-action=\"end-after-cycle\"]').hidden && document.querySelector('#cycle-card .cycle-end-pending').hidden"), `${at}: ${what} (${await text('#card-cycle-counter span')})`);
+    await holdCards(p); await p.begin('perStep', 45); await space(p); await action(p, 'end-after-cycle'); await toggle(p); await spaces(p, 9);
+    const buttons = await p.evaluate(`(() => { const panel = document.querySelector('#time-summary').getBoundingClientRect(), all = [...document.querySelectorAll('.completion-buttons button')].map(n => [n.textContent, n.getBoundingClientRect()]);
+      return { names: all.map(([name]) => name).join('|'), inside: all.every(([, b]) => b.left >= panel.left + 17 && b.right <= panel.right - 17), apart: all.every(([, a], i) => all.slice(i + 1).every(([, b]) => b.left >= a.right + 9 || b.top >= a.bottom + 9)), rows: new Set(all.map(([, b]) => Math.round(b.top / 12))).size, wide: document.documentElement.scrollWidth <= innerWidth }; })()`);
+    check(await phase(p) === 'complete' && buttons.names === 'Back to home screen|Redo this session|View history' && buttons.inside && buttons.apart && buttons.wide && buttons.rows === (width > 479 ? 1 : 2), `${at}: offered beside the way home (${JSON.stringify(buttons)})`);
+    await p.screenshot('redo-'+width);
+    await action(p, 'redo'); await begun('CYCLE 01 / 03', 'the whole three cycles again, though the last practice ended after one'); await space(p);
+    check(!await hidden(p) && await text('#remaining-time') === '00:45' && await text('#cycles-completed') === '0 / 3 cycles completed', `${at}: from the start, with the same 45 seconds a step and its text shown (${await text('#remaining-time')})`);
+    await r(); check(await phase(p) === 'running', at + ': R does nothing during a step'); await spaces(p, 29);
+    const kept = await records(p), rows = await p.evaluate("[...document.querySelectorAll('#today-rows tr:not(.filler)')].map(row => row.children[2].textContent + (row.classList.contains('is-current') ? ' this one' : '')).sort().join('|')");
+    check(await phase(p) === 'complete' && kept.length === 2 && new Set(kept.map(k => k.id)).size === 2 && kept.map(k => `${k.cycles}/${k.planned} ${k.timing}`).sort().join('|') === '1/3 perStep|3/3 perStep' && rows === '1 of 3|3 this one', `${at}: both are kept, the second marked as this session (${rows})`);
+    const scroller = width > 759 ? '#overview-scroll' : '#overview', down = await p.evaluate(`(() => { const n = document.querySelector('${scroller}'); n.scrollTop = 40; return n.scrollTop; })()`);
+    await r(); await begun('CYCLE 01 / 03', 'R does the same'); await spaces(p, 30); const top = await p.evaluate(`document.querySelector('${scroller}').scrollTop`);
+    check(await phase(p) === 'complete' && down === 40 && top === 0, `${at}: pressed further down the page, its finished screen still opens at the top (${down}, ${top})`);
+    await r(); await space(p); await esc(p); await r();
+    check(await phase(p) === 'confirming' && await text('#confirm-title') === 'Begin this practice again?', at + ': and from a pause still asks to restart');
+    await click(p, '#confirm-button'); await spaces(p, 10);
+    if (width > 759) {
+      // Nothing begins over a practice that couldn't be kept, as with Begin.
+      await p.evaluate("window.__set = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key === 'practiceHistory') throw new Error('full'); return window.__set.call(this, key, value); }");
+      await action(p, 'end-after-cycle'); await spaces(p, 10); await r(); check(await phase(p) === 'complete', at + ': it waits while the last practice is not yet saved');
+      await p.evaluate('Storage.prototype.setItem = window.__set'); await waitFor(p, "JSON.parse(localStorage.getItem('practiceHistory')).practices.some(practice => practice.cycles === 2)"); await r(); await begun('CYCLE 01 / 03', 'and works once it is');
+    }
+    await p.close();
+  };
+
   // Each opens its own page in its own browser context, so they run side by side, ten at a time: a card shows for
   // three seconds, which a busier browser can take to answer. The longest go first.
   const jobs = [
-    ...[[412, 915], [915, 412]].map(size => () => androidApp(size)), ...['perStep', 'total', 'freestyle'].map(mode => () => modes(mode)),
+    ...[[412, 915], [915, 412]].map(size => () => androidApp(size)), ...[[820, 1180], [1180, 820], [390, 844], [320, 568]].map(size => () => touchScreen(size)), ...[[1440, 900], [390, 844]].map(size => () => redoing(size)), ...['perStep', 'total', 'freestyle'].map(mode => () => modes(mode)),
     ...[[1440, 900], [390, 844]].flatMap(size => [views, freestyleCycles, pastPractices].map(job => () => job(size))),
     ...[[412, 915], [768, 1024], [1440, 900]].map(size => () => pictures(size)), wakeLock,
     ...[[390, 844, 'steps(450)'], [1440, 900, 'linear']].map(size => () => chakras(size)),
     ...[[1024, 640], [390, 844], [844, 390]].map(size => () => hints(size)),
+    ...[[2560, 1440], [1440, 900], [1024, 640], [820, 1180], [412, 915], [320, 568], [844, 390], [667, 375]].map(size => () => dial(size)),
     ...[[320, 640], [360, 740, true], [390, 844], [412, 915, true], [430, 932], [768, 1024], [1024, 640], [1440, 900], [2560, 1440]].map(size => () => orbit(size)),
     ...[[412, 915, true], [390, 844], [1440, 900]].map(size => () => starting(size)),
   ];
